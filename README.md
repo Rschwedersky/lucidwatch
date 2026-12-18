@@ -1,4 +1,7 @@
-# 🌙 LucidWatch
+<h1>
+  <img src="app/src/main/res/mipmap-hdpi/ic_launcher_round.png" alt="LucidWatch Icon" width="38" align="center" />
+  LucidWatch
+</h1>
 
 **A standalone lucid-dream journal and gentle reminder app for Wear OS.** Capture a dream as soon as you wake, build a daytime reality-check habit, and optionally try scheduled vibration cues during the night—all from your watch.
 
