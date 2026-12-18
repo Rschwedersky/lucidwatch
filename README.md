@@ -7,9 +7,9 @@
 ## What it does
 
 ### 🎙️ Dream voice journal
-- Tap **Gravar Sonho (Voz)** to record a voice note after waking.
+- Tap **Record a dream** to record a voice note after waking.
 - Tap again to stop and save the recording on the watch.
-- Browse saved recordings in **Diário** and tap one to play or stop playback.
+- Browse saved recordings in **Dream journal** and tap one to play or stop playback.
 - Recordings are stored privately in the app's local storage.
 
 ### ☀️ Daytime reality checks
@@ -19,11 +19,11 @@
 - When the watch reports that you are asleep, the reminder receiver skips the vibration.
 
 ### 🌌 Optional overnight vibration cues
-- Enable **REM Automático** to use the watch's Health Services sleep/activity events.
+- Enable **Overnight cues** to use the watch's Health Services sleep/activity events.
 - For a detected nighttime sleep start, the app schedules up to three cues at **5 hours**, **6 hours 15 minutes**, and **7 hours 15 minutes** after sleep begins.
 - Each cue is a three-pulse vibration that becomes progressively stronger.
 - Cues are cancelled when the watch reports that you are awake.
-- The journal card shows the latest recorded sleep start and planned cue times.
+- The sleep card shows the latest recorded sleep start, planned cue times, and the next daytime reminder (when enabled).
 
 > **A note on sleep detection:** The watch must provide the relevant Health Services user-activity state, and LucidWatch needs **Activity recognition** permission. Sleep detection is event-based, not a medical sleep-stage monitor; cue timing is estimated from sleep start and does not confirm that you are in REM sleep. If the device does not support the sleep state or does not deliver an update, automatic cues might not be scheduled or daytime suppression may use an outdated sleep state.
 
@@ -31,7 +31,7 @@
 
 LucidWatch does not continuously poll for sleep or keep recording in the background. It uses passive Health Services updates and scheduled alarms. Daytime and nighttime reminders use Android's exact-while-idle alarm API, and the app checks **Alarms and reminders** access before enabling them.
 
-Battery Saver or device-specific background restrictions can still affect delivery. Android also limits exact-while-idle alarm frequency while idle, so the daytime interval is intentionally no shorter than 45 minutes. Test the behavior on your watch before relying on it.
+On first launch, LucidWatch offers an optional Android battery-optimization exemption request. If you skip it, a **Background settings** chip remains available in the app until you grant the exemption. Accepting it may improve scheduled reminder delivery and can increase battery use. Android and Samsung may still enforce other Battery Saver restrictions; no app can guarantee alarm or Health Services delivery in every power mode. Android also limits exact-while-idle alarm frequency while idle, so the daytime interval is intentionally no shorter than 45 minutes. Test the behavior on your watch before relying on it.
 
 ## Permissions
 
@@ -43,6 +43,8 @@ LucidWatch asks for permissions only when you turn on the related feature:
 - **Vibration** — delivering reminders and cues.
 
 If a runtime permission is denied permanently, the app directs you to LucidWatch's app settings rather than repeatedly prompting. You can change permissions later in the watch's Settings app.
+
+The optional battery-optimization exemption is separate from runtime permissions and is only requested after tapping **Allow background** in the first-launch explanation or **Background settings** in the app. Android/Google Play limits which app categories may request this exemption; review current Play policy before publishing.
 
 ## Install on your watch
 

@@ -4,8 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.BatteryManager
-import android.os.VibrationEffect
-import android.os.VibratorManager
+import android.os.PowerManager
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -14,9 +14,11 @@ class LucidAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            RealityCheckScheduler.scheduleNextDaytimeCheck(context)
+            // Re-register any remaining up-front alarms for today after a watch reboot
+            RealityCheckScheduler.scheduleAllDaytimeChecksFromWake(context)
+
             if (RealityCheckScheduler.isRealityCheckEnabled(context) ||
-                RealityCheckScheduler.isAutoRemEnabled(context)
+                            RealityCheckScheduler.isAutoRemEnabled(context)
             ) {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
@@ -31,24 +33,61 @@ class LucidAlarmReceiver : BroadcastReceiver() {
         }
 
         val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-        val vibrator = vibratorManager.defaultVibrator
-
         when (intent.action) {
             RealityCheckScheduler.ACTION_REALITY_CHECK -> {
-                if (!batteryManager.isCharging && !RealityCheckScheduler.isUserAsleep(context)) {
-                    val pattern = longArrayOf(0, 80, 120, 80)
-                    val amplitudes = intArrayOf(0, 180, 0, 220)
-                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, amplitudes, -1))
-                }
-                RealityCheckScheduler.scheduleNextDaytimeCheck(context)
-            }
+                Log.d("LucidAlarm", "REALITY CHECK RECEIVED")
 
+                val charging = batteryManager.isCharging
+                val asleep = RealityCheckScheduler.isUserAsleep(context)
+
+                Log.d("LucidAlarm", "Conditions: charging=$charging, asleep=$asleep")
+
+                if (!charging && !asleep) {
+                    Log.d("LucidAlarm", "Calling realityCheck vibration")
+                    val powerManager =
+                            context.getSystemService(Context.POWER_SERVICE) as PowerManager
+
+                    val wakeLock =
+                            powerManager.newWakeLock(
+                                    PowerManager.PARTIAL_WAKE_LOCK,
+                                    "LucidWatch:RealityCheck"
+                            )
+
+                    try {
+                        wakeLock.acquire(5_000L)
+                        Log.d("LucidAlarm", "Wake lock acquired")
+                        AlarmVibration.realityCheck(context)
+                    } finally {
+                        if (wakeLock.isHeld) {
+                            wakeLock.release()
+                            Log.d("LucidAlarm", "Wake lock released")
+                        }
+                    }
+                } else {
+                    Log.w("LucidAlarm", "VIBRATION SKIPPED")
+                }
+                // All alarms are already scheduled up front—no rescheduling needed here!
+            }
             RealityCheckScheduler.ACTION_NIGHT_CUE -> {
+                Log.d("LucidAlarm", "NIGHT CUE RECEIVED")
+
                 if (!batteryManager.isCharging && RealityCheckScheduler.isUserAsleep(context)) {
-                    val pattern = longArrayOf(0, 150, 350, 200, 350, 250)
-                    val amplitudes = intArrayOf(0, 45, 0, 75, 0, 105)
-                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, amplitudes, -1))
+                    val powerManager =
+                            context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                    val wakeLock =
+                            powerManager.newWakeLock(
+                                    PowerManager.PARTIAL_WAKE_LOCK,
+                                    "LucidWatch:NightCue"
+                            )
+
+                    try {
+                        wakeLock.acquire(5_000L)
+                        AlarmVibration.nightCue(context)
+                    } finally {
+                        if (wakeLock.isHeld) {
+                            wakeLock.release()
+                        }
+                    }
                 }
             }
         }

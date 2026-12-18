@@ -16,7 +16,7 @@ class DreamAudioManager(private val context: Context) {
     fun startRecording(): File {
         val dir = File(context.filesDir, "dreams").apply { if (!exists()) mkdirs() }
         val timestamp = SimpleDateFormat("dd-MM_HH-mm", Locale.getDefault()).format(Date())
-        val file = File(dir, "Sonho_$timestamp.m4a")
+        val file = File(dir, "Dream_$timestamp.m4a")
 
         recorder = MediaRecorder(context).apply {
             setAudioSource(MediaRecorder.AudioSource.MIC)

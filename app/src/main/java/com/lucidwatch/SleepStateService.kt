@@ -6,23 +6,27 @@ import androidx.health.services.client.PassiveListenerService
 import androidx.health.services.client.data.PassiveListenerConfig
 import androidx.health.services.client.data.UserActivityInfo
 import androidx.health.services.client.data.UserActivityState
-import kotlinx.coroutines.guava.await
 import java.util.Calendar
+import kotlinx.coroutines.guava.await
 
 class SleepStateService : PassiveListenerService() {
 
     override fun onUserActivityInfoReceived(info: UserActivityInfo) {
+        // Ignore unknown states so brief sensor drops don't reset your daily schedule
+        if (info.userActivityState == UserActivityState.USER_ACTIVITY_UNKNOWN) return
+
         val isAsleep = info.userActivityState == UserActivityState.USER_ACTIVITY_ASLEEP
-        RealityCheckScheduler.setUserAsleep(this, isAsleep)
+        val stateChangeMillis = info.stateChangeTime.toEpochMilli()
+
+        RealityCheckScheduler.setUserAsleep(this, isAsleep, stateChangeMillis)
 
         if (isAsleep) {
-            val sleepStartMillis = info.stateChangeTime.toEpochMilli()
-            val cal = Calendar.getInstance().apply { timeInMillis = sleepStartMillis }
+            val cal = Calendar.getInstance().apply { timeInMillis = stateChangeMillis }
             val hour = cal.get(Calendar.HOUR_OF_DAY)
 
             val isNightSleep = hour >= 20 || hour < 5
             if (isNightSleep && RealityCheckScheduler.isAutoRemEnabled(this)) {
-                RealityCheckScheduler.scheduleNightCuesFrom(this, sleepStartMillis)
+                RealityCheckScheduler.scheduleNightCuesFrom(this, stateChangeMillis)
             }
         } else {
             RealityCheckScheduler.cancelNightCues(this)
@@ -34,10 +38,14 @@ class SleepStateService : PassiveListenerService() {
             val client = HealthServices.getClient(context).passiveMonitoringClient
             val capabilities = client.getCapabilitiesAsync().await()
 
-            if (capabilities.supportedUserActivityStates.contains(UserActivityState.USER_ACTIVITY_ASLEEP)) {
-                val config = PassiveListenerConfig.builder()
-                    .setShouldUserActivityInfoBeRequested(true)
-                    .build()
+            if (capabilities.supportedUserActivityStates.contains(
+                            UserActivityState.USER_ACTIVITY_ASLEEP
+                    )
+            ) {
+                val config =
+                        PassiveListenerConfig.builder()
+                                .setShouldUserActivityInfoBeRequested(true)
+                                .build()
                 client.setPassiveListenerServiceAsync(SleepStateService::class.java, config).await()
             }
         }
