@@ -15,7 +15,14 @@ class LucidAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             // Re-register any remaining up-front alarms for today after a watch reboot
-            RealityCheckScheduler.scheduleAllDaytimeChecksFromWake(context)
+            if (intent.action == Intent.ACTION_DATE_CHANGED ||
+                            intent.action == Intent.ACTION_TIME_CHANGED ||
+                            intent.action == Intent.ACTION_TIMEZONE_CHANGED
+            ) {
+                Log.d("LucidAlarm", "Clock/date changed; rebuilding daytime schedule")
+                RealityCheckScheduler.scheduleAllDaytimeChecksFromWake(context)
+                return
+            }
 
             if (RealityCheckScheduler.isRealityCheckEnabled(context) ||
                             RealityCheckScheduler.isAutoRemEnabled(context)

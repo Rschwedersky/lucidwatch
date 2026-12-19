@@ -144,50 +144,72 @@ object RealityCheckScheduler {
         cancelAllDaytimeChecks(context)
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!isRealityCheckEnabled(context) || isUserAsleep(context)) return
+
+        if (!isRealityCheckEnabled(context) || isUserAsleep(context)) {
+            Log.d("LucidAlarm", "Scheduling skipped: disabled or sleeping")
+            return
+        }
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
         if (!alarmManager.canScheduleExactAlarms()) {
             Log.e("LucidAlarm", "Cannot schedule: exact alarm permission missing")
             return
         }
 
         val now = System.currentTimeMillis()
+        val totalWakingMillis = WAKING_WINDOW_HOURS * 3_600_000L
         val storedWake = prefs.getLong(KEY_WAKE_TIME, 0L)
 
-        // Use explicit wake time, or last recorded wake time if within 24h, otherwise start from
-        // now
+        // Reuse the previous wake time only while its 16-hour waking window
+        // is still active. Otherwise, start a fresh schedule from now.
         val anchorWakeTime =
                 when {
                     wakeTimeMillis != null -> wakeTimeMillis
-                    storedWake > 0L && (now - storedWake) < 24 * 3_600_000L -> storedWake
-                    else -> {
-                        prefs.edit().putLong(KEY_WAKE_TIME, now).apply()
-                        now
-                    }
+                    storedWake in (now - totalWakingMillis)..now -> storedWake
+                    else -> now
                 }
 
+        // Persist the actual anchor used for this schedule.
+        prefs.edit().putLong(KEY_WAKE_TIME, anchorWakeTime).apply()
+
         val count = getDailyCheckCount(context)
-        val totalWakingMillis = WAKING_WINDOW_HOURS * 3_600_000L
-        val firstAllowedMillis = anchorWakeTime + (MIN_FIRST_DELAY_MINUTES * 60_000L)
+        val firstAllowedMillis = anchorWakeTime + MIN_FIRST_DELAY_MINUTES * 60_000L
         val endOfDayMillis = anchorWakeTime + totalWakingMillis
 
-        if (endOfDayMillis <= firstAllowedMillis) return
+        if (endOfDayMillis <= now + 5_000L) {
+            Log.d("LucidAlarm", "Waking window expired; no alarms to schedule")
+            return
+        }
 
-        val usableSpan = endOfDayMillis - firstAllowedMillis
+        val usableStart = maxOf(firstAllowedMillis, now + 5_000L)
+        val usableSpan = endOfDayMillis - usableStart
+
+        if (usableSpan <= 0L) {
+            Log.d("LucidAlarm", "No remaining daytime scheduling window")
+            return
+        }
+
         val sliceSize = usableSpan / count
-
         val scheduledTimes = mutableListOf<Long>()
 
         for (i in 0 until count) {
-            val sliceStart = firstAllowedMillis + (i * sliceSize)
-            val sliceEnd = sliceStart + sliceSize
-            val buffer = (sliceSize * 0.1).toLong()
+            val sliceStart = usableStart + (i * sliceSize)
+            val sliceEnd =
+                    if (i == count - 1) {
+                        endOfDayMillis
+                    } else {
+                        sliceStart + sliceSize
+                    }
+
+            val buffer = (sliceEnd - sliceStart) / 10L
             val minTime = sliceStart + buffer
             val maxTime = (sliceEnd - buffer).coerceAtLeast(minTime + 1L)
+
+            if (maxTime <= minTime) continue
+
             val triggerAt = Random.nextLong(minTime, maxTime)
 
-            // Only register alarms that are still in the future
             if (triggerAt > now + 5_000L) {
                 alarmManager.setExactAndAllowWhileIdle(
                         AlarmManager.RTC_WAKEUP,
@@ -201,10 +223,12 @@ object RealityCheckScheduler {
         prefs.edit().putString(KEY_DAYTIME_SCHEDULE, scheduledTimes.joinToString(",")).apply()
 
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+
         Log.d(
                 "LucidAlarm",
-                "Batch-scheduled ${scheduledTimes.size} alarms from wake ${fmt.format(Date(anchorWakeTime))}: " +
-                        scheduledTimes.joinToString(", ") { fmt.format(Date(it)) }
+                "Scheduled ${scheduledTimes.size}/$count daytime alarms. " +
+                        "Wake anchor: ${fmt.format(Date(anchorWakeTime))}. " +
+                        "Times: ${scheduledTimes.joinToString(", ") { fmt.format(Date(it)) }}"
         )
     }
 
