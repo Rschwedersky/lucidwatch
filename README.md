@@ -4,11 +4,6 @@
   <img src="app/src/main/res/mipmap-hdpi/ic_launcher_round.png" alt="LucidWatch Icon" width="150" />
   <h1>LucidWatch</h1>
   <p><strong>Standalone Lucid Dreaming, Reality Checks &amp; Biometric REM Cues for Wear OS</strong></p>
-  <p>
-    <img src="https://shields.io" alt="Wear OS" />
-    <img src="https://shields.io" alt="Galaxy Watch7" />
-    <img src="https://shields.io" alt="Compose M3" />
-  </p>
 </div>
 
 
