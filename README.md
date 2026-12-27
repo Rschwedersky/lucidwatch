@@ -1,10 +1,16 @@
 ﻿
 
+<div align="center">
+  <img src="app/src/main/res/mipmap-hdpi/ic_launcher_round.png" alt="LucidWatch Icon" width="92" />
+  <h1>LucidWatch</h1>
+  <p><strong>Standalone Lucid Dreaming, Reality Checks &amp; Biometric REM Cues for Wear OS</strong></p>
+  <p>
+    <img src="https://shields.io" alt="Wear OS" />
+    <img src="https://shields.io" alt="Galaxy Watch7" />
+    <img src="https://shields.io" alt="Compose M3" />
+  </p>
+</div>
 
-﻿<h1>
-  <img src="app/src/main/res/mipmap-hdpi/ic_launcher_round.png" alt="LucidWatch Icon" width="150" align="center" />
-  LucidWatch
-</h1>
 
 **A standalone lucid-dream journal, wake-anchored reality-check scheduler, and biometric REM cue app for Wear OS.** Capture dreams immediately upon waking, customize your daytime reality-check frequency anchored to your real wake-up time, and receive overnight vibration cues triggered by real-time heart rate and stillness detection—all directly on your watch.
 
