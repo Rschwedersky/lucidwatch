@@ -31,11 +31,7 @@
     </td>
     <td align="center" width="33%">
       <strong>Tab 3 · Dream Recorder</strong><br/>
-      <img src="docs/
-
-
-
-tab3.png" width="200" alt="Dream Recorder Tab" /><br/>
+      <img src="docs/tab3.png" width="200" alt="Dream Recorder Tab" /><br/>
       <sub>One-tap voice capture upon waking, playback controls, and two-tap safe deletion.</sub>
     </td>
   </tr>
