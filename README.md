@@ -10,9 +10,9 @@
 ## Preview
 
 <div align="center">
-  <video src="https://githubusercontent.com" controls width="240">
+  [<video src="https://githubusercontent.com" controls width="240">
     Your browser does not support the video tag. <a href="docs/lucidwatch.mp4">Watch demo video</a>.
-  </video>
+  </video>](https://github.com/user-attachments/assets/5d0396f3-4406-44fb-a935-b5c909e4f819)
 </div>
 
 <br/>
@@ -21,17 +21,21 @@
   <tr>
     <td align="center" width="33%">
       <strong>Tab 1 · Reality Checks</strong><br/>
-      <img src="tab1.png" width="200" alt="Reality Checks Tab" /><br/>
+      <img src="docs/tab1.png" width="200" alt="Reality Checks Tab" /><br/>
       <sub>Toggle daytime checks and adjust frequency (1–24/day) with semicircular + / − controls.</sub>
     </td>
     <td align="center" width="33%">
       <strong>Tab 2 · Overnight REM</strong><br/>
-      <img src="tab2.png" width="200" alt="Overnight REM Tab" /><br/>
+      <img src="docs/tab2.png" width="200" alt="Overnight REM Tab" /><br/>
       <sub>Enable biometric REM cues and view last night's sleep onset and triggered REM timestamps.</sub>
     </td>
     <td align="center" width="33%">
       <strong>Tab 3 · Dream Recorder</strong><br/>
-      <img src="tab3.png" width="200" alt="Dream Recorder Tab" /><br/>
+      <img src="docs/
+
+
+
+tab3.png" width="200" alt="Dream Recorder Tab" /><br/>
       <sub>One-tap voice capture upon waking, playback controls, and two-tap safe deletion.</sub>
     </td>
   </tr>
