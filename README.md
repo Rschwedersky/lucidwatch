@@ -20,17 +20,17 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <strong>Tab 1 · Reality Checks</strong><br/>
+      <strong>Reality Checks</strong><br/>
       <img src="docs/tab1.png" width="200" alt="Reality Checks Tab" /><br/>
       <sub>Toggle daytime checks and adjust frequency (1–24/day) with semicircular + / − controls.</sub>
     </td>
     <td align="center" width="33%">
-      <strong>Tab 2 · Overnight REM</strong><br/>
+      <strong>Overnight REM</strong><br/>
       <img src="docs/tab2.png" width="200" alt="Overnight REM Tab" /><br/>
       <sub>Enable biometric REM cues and view last night's sleep onset and triggered REM timestamps.</sub>
     </td>
     <td align="center" width="33%">
-      <strong>Tab 3 · Dream Recorder</strong><br/>
+      <strong>Dream Recorder</strong><br/>
       <img src="docs/tab3.png" width="200" alt="Dream Recorder Tab" /><br/>
       <sub>One-tap voice capture upon waking, playback controls, and two-tap safe deletion.</sub>
     </td>
