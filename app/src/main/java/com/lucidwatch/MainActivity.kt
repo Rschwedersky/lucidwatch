@@ -25,9 +25,12 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,7 +48,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
-import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.*
 import com.lucidwatch.ui.theme.*
@@ -237,223 +239,212 @@ fun LucidWatchApp() {
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                 when (page) {
                     // ==========================================
-                    // TAB 1: REALITY CHECKS & DAYTIME TIMES
+                    // TAB 1: CENTERED REALITY CHECKS DIAL
                     // ==========================================
                     0 -> {
-                        val rcListState = rememberScalingLazyListState()
-                        ScreenScaffold(
-                                scrollState = rcListState,
-                                contentPadding =
-                                        PaddingValues(
-                                                top = 28.dp,
-                                                bottom = 36.dp,
-                                                start = 12.dp,
-                                                end = 12.dp
-                                        )
-                        ) { contentPadding ->
-                            ScalingLazyColumn(
-                                    state = rcListState,
-                                    modifier = Modifier.fillMaxSize().background(ObsidianBlack),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    contentPadding = contentPadding
+                        Column(
+                                modifier =
+                                        Modifier.fillMaxSize()
+                                                .background(ObsidianBlack)
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                        ) {
+                            // Top Header (compact inline icon + title to save vertical height)
+                            Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)
                             ) {
-                                item {
-                                    Icon(
-                                            imageVector = Icons.Rounded.Visibility,
-                                            contentDescription = "Reality Checks",
-                                            tint = if (rcEnabled) MustardGold else PlatinumGray,
-                                            modifier = Modifier.size(22.dp)
+                                Icon(
+                                        imageVector = Icons.Rounded.Visibility,
+                                        contentDescription = "Reality Checks",
+                                        tint = if (rcEnabled) AmethystPurple else PlatinumGray,
+                                        modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                        text = "Reality Checks",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = PearlWhite,
+                                        fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            // UP: Semicircle Rounded (+) Pill
+                            val canIncrement = dailyCheckCount < 24
+                            val topSemicircle =
+                                    RoundedCornerShape(
+                                            topStart = 24.dp,
+                                            topEnd = 24.dp,
+                                            bottomStart = 6.dp,
+                                            bottomEnd = 6.dp
                                     )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                }
-                                // Reality Checks Switch
-                                item {
-                                    SwitchButton(
-                                            checked = rcEnabled,
-                                            onCheckedChange = { checked ->
-                                                if (checked && !ensureExactAlarmPermission(context))
-                                                        return@SwitchButton
-                                                rcEnabled = checked
-                                                RealityCheckScheduler.setRealityCheckEnabled(
-                                                        context,
-                                                        checked
-                                                )
-                                                syncPassiveListener(checked, autoRemEnabled)
-                                                refreshSummary()
-                                            },
-                                            label = {
-                                                Text(
-                                                        text = "Reality Checks",
-                                                        fontWeight = FontWeight.Medium
-                                                )
-                                            },
-                                            secondaryLabel = {
-                                                Text("$dailyCheckCount/day after waking")
-                                            },
-                                            colors =
-                                                    SwitchButtonDefaults.switchButtonColors(
-                                                            checkedContainerColor = VelvetGraphite,
-                                                            checkedContentColor = PearlWhite,
-                                                            checkedSecondaryContentColor =
-                                                                    MustardGold,
-                                                            checkedThumbColor = MustardGold,
-                                                            checkedTrackColor = SatinGraphite,
-                                                            uncheckedContainerColor =
-                                                                    VelvetGraphite,
-                                                            uncheckedContentColor = PearlWhite,
-                                                            uncheckedSecondaryContentColor =
-                                                                    PlatinumGray,
-                                                            uncheckedThumbColor = PlatinumGray,
-                                                            uncheckedTrackColor = ObsidianBlack
-                                                    ),
-                                            modifier =
-                                                    Modifier.fillMaxWidth()
-                                                            .border(
-                                                                    width = 1.dp,
-                                                                    color =
-                                                                            if (rcEnabled)
-                                                                                    MustardGold
-                                                                                            .copy(
-                                                                                                    alpha =
-                                                                                                            0.45f
-                                                                                            )
-                                                                            else DarkTitanium,
-                                                                    shape =
-                                                                            RoundedCornerShape(
-                                                                                    26.dp
-                                                                            )
-                                                            )
+
+                            val bottomSemicircle =
+                                    RoundedCornerShape(
+                                            topStart = 6.dp,
+                                            topEnd = 6.dp,
+                                            bottomStart = 24.dp,
+                                            bottomEnd = 24.dp
                                     )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                }
-                                // Daily Check Count Stepper
-                                item {
-                                    Card(
-                                            onClick = {},
-                                            enabled = false,
-                                            colors =
-                                                    CardDefaults.cardColors(
-                                                            containerColor = VelvetGraphite
-                                                    ),
-                                            border = BorderStroke(1.dp, DarkTitanium),
-                                            modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            CompactButton(
-                                                    onClick = {
-                                                        if (dailyCheckCount > 1) {
-                                                            if (rcEnabled &&
-                                                                            !ensureExactAlarmPermission(
-                                                                                    context
-                                                                            )
-                                                            )
-                                                                    return@CompactButton
-                                                            val updated = dailyCheckCount - 1
-                                                            dailyCheckCount = updated
-                                                            RealityCheckScheduler
-                                                                    .setDailyCheckCount(
-                                                                            context,
-                                                                            updated
-                                                                    )
-                                                            refreshSummary()
-                                                        }
-                                                    },
-                                                    enabled = dailyCheckCount > 1,
-                                                    colors =
-                                                            ButtonDefaults.buttonColors(
-                                                                    containerColor = SatinGraphite,
-                                                                    contentColor = PearlWhite,
-                                                                    disabledContainerColor =
-                                                                            ObsidianBlack,
-                                                                    disabledContentColor =
-                                                                            DarkTitanium
-                                                            )
-                                            ) { Text("−", fontWeight = FontWeight.Bold) }
-                                            Column(
-                                                    horizontalAlignment =
-                                                            Alignment.CenterHorizontally
-                                            ) {
-                                                Text(
-                                                        text = "$dailyCheckCount checks",
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = PearlWhite
-                                                )
-                                                Text(
-                                                        text = "per waking day",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = PlatinumGray
-                                                )
-                                            }
-                                            CompactButton(
-                                                    onClick = {
-                                                        if (dailyCheckCount < 24) {
-                                                            if (rcEnabled &&
-                                                                            !ensureExactAlarmPermission(
-                                                                                    context
-                                                                            )
-                                                            )
-                                                                    return@CompactButton
-                                                            val updated = dailyCheckCount + 1
-                                                            dailyCheckCount = updated
-                                                            RealityCheckScheduler
-                                                                    .setDailyCheckCount(
-                                                                            context,
-                                                                            updated
-                                                                    )
-                                                            refreshSummary()
-                                                        }
-                                                    },
-                                                    enabled = dailyCheckCount < 24,
-                                                    colors =
-                                                            ButtonDefaults.buttonColors(
-                                                                    containerColor = SatinGraphite,
-                                                                    contentColor = PearlWhite,
-                                                                    disabledContainerColor =
-                                                                            ObsidianBlack,
-                                                                    disabledContentColor =
-                                                                            DarkTitanium
-                                                            )
-                                            ) { Text("+", fontWeight = FontWeight.Bold) }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                }
-                                // Reality Check Times Summary Card
-                                item {
-                                    Card(
-                                            onClick = { refreshSummary() },
-                                            colors =
-                                                    CardDefaults.cardColors(
-                                                            containerColor = VelvetGraphite
-                                                    ),
-                                            border =
-                                                    BorderStroke(
-                                                            1.dp,
-                                                            if (rcEnabled)
-                                                                    MustardGold.copy(alpha = 0.25f)
-                                                            else DarkTitanium
-                                                    ),
-                                            modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                                text = sleepSummary,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = PearlWhite,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.fillMaxWidth()
+
+                            Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier =
+                                            Modifier.fillMaxWidth(0.54f)
+                                                    .requiredHeight(32.dp)
+                                                    .clip(topSemicircle)
+                                                    .background(
+                                                            if (canIncrement) VelvetGraphite
+                                                            else VelvetGraphite.copy(alpha = 0.4f)
+                                                    )
+                                                    .border(
+                                                            width = 1.dp,
+                                                            color =
+                                                                    if (canIncrement) DarkTitanium
+                                                                    else
+                                                                            DarkTitanium.copy(
+                                                                                    alpha = 0.4f
+                                                                            ),
+                                                            shape = topSemicircle
+                                                    )
+                                                    .clickable(enabled = canIncrement) {
+                                                        if (rcEnabled &&
+                                                                        !ensureExactAlarmPermission(
+                                                                                context
+                                                                        )
+                                                        )
+                                                                return@clickable
+                                                        val updated = dailyCheckCount + 1
+                                                        dailyCheckCount = updated
+                                                        RealityCheckScheduler.setDailyCheckCount(
+                                                                context,
+                                                                updated
+                                                        )
+                                                        refreshSummary()
+                                                    }
+                            ) {
+                                Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Increase checks",
+                                        tint = if (canIncrement) PearlWhite else DarkTitanium,
+                                        modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // MIDDLE: Hero Toggle Pill (Gray when off, Amethyst Purple when on)
+                            SwitchButton(
+                                    checked = rcEnabled,
+                                    onCheckedChange = { checked ->
+                                        if (checked && !ensureExactAlarmPermission(context))
+                                                return@SwitchButton
+                                        rcEnabled = checked
+                                        RealityCheckScheduler.setRealityCheckEnabled(
+                                                context,
+                                                checked
                                         )
-                                    }
-                                }
+                                        syncPassiveListener(checked, autoRemEnabled)
+                                        refreshSummary()
+                                    },
+                                    label = {
+                                        Text(
+                                                text = "$dailyCheckCount checks",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                        )
+                                    },
+                                    secondaryLabel = {
+                                        Text(
+                                                text =
+                                                        if (rcEnabled) "Active • per day"
+                                                        else "Disabled • per day",
+                                                style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    colors =
+                                            SwitchButtonDefaults.switchButtonColors(
+                                                    checkedContainerColor = AmethystPurple,
+                                                    checkedContentColor = ObsidianBlack,
+                                                    checkedSecondaryContentColor =
+                                                            ObsidianBlack.copy(alpha = 0.8f),
+                                                    checkedThumbColor = PearlWhite,
+                                                    checkedTrackColor = DeepAmethyst,
+                                                    uncheckedContainerColor = VelvetGraphite,
+                                                    uncheckedContentColor = PearlWhite,
+                                                    uncheckedSecondaryContentColor = PlatinumGray,
+                                                    uncheckedThumbColor = PlatinumGray,
+                                                    uncheckedTrackColor = SatinGraphite
+                                            ),
+                                    shape = CircleShape,
+                                    modifier =
+                                            Modifier.fillMaxWidth()
+                                                    .requiredHeight(56.dp)
+                                                    .border(
+                                                            width = 1.dp,
+                                                            color =
+                                                                    if (rcEnabled)
+                                                                            SoftAmethystText.copy(
+                                                                                    alpha = 0.5f
+                                                                            )
+                                                                    else DarkTitanium,
+                                                            shape = CircleShape
+                                                    )
+                            )
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // DOWN: Semicircle Rounded (−) Pill
+                            val canDecrement = dailyCheckCount > 1
+                            Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier =
+                                            Modifier.fillMaxWidth(0.54f)
+                                                    .requiredHeight(32.dp)
+                                                    .clip(bottomSemicircle)
+                                                    .background(
+                                                            if (canDecrement) VelvetGraphite
+                                                            else VelvetGraphite.copy(alpha = 0.4f)
+                                                    )
+                                                    .border(
+                                                            width = 1.dp,
+                                                            color =
+                                                                    if (canDecrement) DarkTitanium
+                                                                    else
+                                                                            DarkTitanium.copy(
+                                                                                    alpha = 0.4f
+                                                                            ),
+                                                            shape = bottomSemicircle
+                                                    )
+                                                    .clickable(enabled = canDecrement) {
+                                                        if (rcEnabled &&
+                                                                        !ensureExactAlarmPermission(
+                                                                                context
+                                                                        )
+                                                        )
+                                                                return@clickable
+                                                        val updated = dailyCheckCount - 1
+                                                        dailyCheckCount = updated
+                                                        RealityCheckScheduler.setDailyCheckCount(
+                                                                context,
+                                                                updated
+                                                        )
+                                                        refreshSummary()
+                                                    }
+                            ) {
+                                Icon(
+                                        imageVector = Icons.Rounded.Remove,
+                                        contentDescription = "Decrease checks",
+                                        tint = if (canDecrement) PearlWhite else DarkTitanium,
+                                        modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
+
                     // ==========================================
-                    // TAB 2: OVERNIGHT REM CUES & LAST NIGHT TIMES
+                    // TAB 2: OVERNIGHT REM CUES & LAST NIGHT LOG
                     // ==========================================
                     1 -> {
                         val remListState = rememberScalingLazyListState()
@@ -461,10 +452,10 @@ fun LucidWatchApp() {
                                 scrollState = remListState,
                                 contentPadding =
                                         PaddingValues(
-                                                top = 28.dp,
+                                                top = 24.dp,
                                                 bottom = 36.dp,
-                                                start = 12.dp,
-                                                end = 12.dp
+                                                start = 14.dp,
+                                                end = 14.dp
                                         )
                         ) { contentPadding ->
                             ScalingLazyColumn(
@@ -473,18 +464,31 @@ fun LucidWatchApp() {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     contentPadding = contentPadding
                             ) {
+                                // Top Header
                                 item {
-                                    Icon(
-                                            imageVector = Icons.Rounded.Bedtime,
-                                            contentDescription = "Overnight REM",
-                                            tint =
-                                                    if (autoRemEnabled) AmethystPurple
-                                                    else PlatinumGray,
-                                            modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.padding(bottom = 8.dp)
+                                    ) {
+                                        Icon(
+                                                imageVector = Icons.Rounded.Bedtime,
+                                                contentDescription = "Overnight REM",
+                                                tint =
+                                                        if (autoRemEnabled) AmethystPurple
+                                                        else PlatinumGray,
+                                                modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                                text = "Overnight REM",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = PearlWhite,
+                                                fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
-                                // Overnight REM Switch
+
+                                // Hero Toggle Pill (Gray when off, Amethyst Purple when on)
                                 item {
                                     SwitchButton(
                                             checked = autoRemEnabled,
@@ -509,131 +513,138 @@ fun LucidWatchApp() {
                                             },
                                             label = {
                                                 Text(
-                                                        text = "Overnight REM cues",
-                                                        fontWeight = FontWeight.Medium
+                                                        text =
+                                                                if (autoRemEnabled) "REM Active"
+                                                                else "REM Off",
+                                                        style =
+                                                                MaterialTheme.typography
+                                                                        .titleMedium,
+                                                        fontWeight = FontWeight.Bold
                                                 )
                                             },
-                                            secondaryLabel = { Text("Biometric HR + stillness") },
+                                            secondaryLabel = {
+                                                Text(
+                                                        text = "Biometric HR + stillness",
+                                                        style = MaterialTheme.typography.labelSmall
+                                                )
+                                            },
                                             colors =
                                                     SwitchButtonDefaults.switchButtonColors(
-                                                            checkedContainerColor = VelvetGraphite,
-                                                            checkedContentColor = PearlWhite,
+                                                            checkedContainerColor = AmethystPurple,
+                                                            checkedContentColor = ObsidianBlack,
                                                             checkedSecondaryContentColor =
-                                                                    AmethystPurple,
-                                                            checkedThumbColor = AmethystPurple,
-                                                            checkedTrackColor = SatinGraphite,
+                                                                    ObsidianBlack.copy(
+                                                                            alpha = 0.8f
+                                                                    ),
+                                                            checkedThumbColor = PearlWhite,
+                                                            checkedTrackColor = DeepAmethyst,
                                                             uncheckedContainerColor =
                                                                     VelvetGraphite,
                                                             uncheckedContentColor = PearlWhite,
                                                             uncheckedSecondaryContentColor =
                                                                     PlatinumGray,
                                                             uncheckedThumbColor = PlatinumGray,
-                                                            uncheckedTrackColor = ObsidianBlack
+                                                            uncheckedTrackColor = SatinGraphite
                                                     ),
+                                            shape = CircleShape,
                                             modifier =
                                                     Modifier.fillMaxWidth()
+                                                            .requiredHeight(62.dp)
                                                             .border(
                                                                     width = 1.dp,
                                                                     color =
                                                                             if (autoRemEnabled)
-                                                                                    AmethystPurple
+                                                                                    SoftAmethystText
                                                                                             .copy(
                                                                                                     alpha =
                                                                                                             0.5f
                                                                                             )
                                                                             else DarkTitanium,
-                                                                    shape =
-                                                                            RoundedCornerShape(
-                                                                                    26.dp
-                                                                            )
+                                                                    shape = CircleShape
                                                             )
                                     )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(8.dp))
                                 }
-                                // Last Night Header
+
+                                // Last Night REM Cues Card with Book Icon
                                 item {
-                                    Text(
-                                            text =
-                                                    if (lastNightOnset != null)
-                                                            "LAST NIGHT • SLEEP $lastNightOnset"
-                                                    else "LAST NIGHT REM TIMES",
-                                            style =
-                                                    MaterialTheme.typography.labelSmall.copy(
-                                                            letterSpacing = 0.8.sp
+                                    Card(
+                                            onClick = { refreshSummary() },
+                                            colors =
+                                                    CardDefaults.cardColors(
+                                                            containerColor = VelvetGraphite
                                                     ),
-                                            color = PlatinumGray,
-                                            fontWeight = FontWeight.SemiBold,
-                                            textAlign = TextAlign.Center
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                }
-                                if (lastNightRemCues.isEmpty()) {
-                                    item {
-                                        Card(
-                                                onClick = { refreshSummary() },
-                                                colors =
-                                                        CardDefaults.cardColors(
-                                                                containerColor = VelvetGraphite
-                                                        ),
-                                                border = BorderStroke(1.dp, DarkTitanium),
-                                                modifier = Modifier.fillMaxWidth()
+                                            border =
+                                                    BorderStroke(
+                                                            1.dp,
+                                                            if (autoRemEnabled ||
+                                                                            lastNightRemCues
+                                                                                    .isNotEmpty()
+                                                            )
+                                                                    AmethystPurple.copy(
+                                                                            alpha = 0.35f
+                                                                    )
+                                                            else DarkTitanium
+                                                    ),
+                                            modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
+                                            Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement =
+                                                            Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                        imageVector =
+                                                                Icons.AutoMirrored.Rounded.MenuBook,
+                                                        contentDescription = "Last Night REM Log",
+                                                        tint = MustardGold,
+                                                        modifier = Modifier.size(15.dp)
+                                                )
+                                                Text(
+                                                        text =
+                                                                if (lastNightOnset != null)
+                                                                        "SLEEP $lastNightOnset"
+                                                                else "LAST NIGHT REM",
+                                                        style =
+                                                                MaterialTheme.typography.labelSmall
+                                                                        .copy(
+                                                                                letterSpacing =
+                                                                                        0.8.sp
+                                                                        ),
+                                                        color = MustardGold,
+                                                        fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+
                                             Text(
                                                     text =
-                                                            if (lastNightOnset == null)
-                                                                    "No sleep recorded yet"
-                                                            else "0 REM cues triggered",
+                                                            when {
+                                                                lastNightRemCues.isNotEmpty() ->
+                                                                        "REM Cues (${lastNightRemCues.size}): ${lastNightRemCues.joinToString(" • ")}"
+                                                                lastNightOnset == null ->
+                                                                        "No sleep recorded yet"
+                                                                else -> "0 REM cues triggered"
+                                                            },
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = PlatinumGray,
+                                                    color =
+                                                            if (lastNightRemCues.isNotEmpty())
+                                                                    PearlWhite
+                                                            else PlatinumGray,
                                                     textAlign = TextAlign.Center,
                                                     modifier = Modifier.fillMaxWidth()
                                             )
                                         }
                                     }
-                                } else {
-                                    itemsIndexed(lastNightRemCues) { index, cueTime ->
-                                        TitleCard(
-                                                onClick = { refreshSummary() },
-                                                title = {
-                                                    Text(
-                                                            text = "REM Cue #${index + 1}",
-                                                            color = PearlWhite,
-                                                            fontWeight = FontWeight.Medium
-                                                    )
-                                                },
-                                                time = {
-                                                    Text(
-                                                            text = cueTime,
-                                                            color = MustardGold,
-                                                            fontWeight = FontWeight.Bold
-                                                    )
-                                                },
-                                                colors =
-                                                        CardDefaults.cardColors(
-                                                                containerColor = VelvetGraphite,
-                                                                contentColor = PlatinumGray
-                                                        ),
-                                                modifier =
-                                                        Modifier.fillMaxWidth()
-                                                                .border(
-                                                                        1.dp,
-                                                                        AmethystPurple.copy(
-                                                                                alpha = 0.45f
-                                                                        ),
-                                                                        RoundedCornerShape(18.dp)
-                                                                )
-                                        ) {
-                                            Text(
-                                                    text = "HR surge + stillness detected",
-                                                    style = MaterialTheme.typography.labelSmall
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                    }
                                 }
                             }
                         }
                     }
+
                     // ==========================================
                     // TAB 3: DREAM RECORDER & JOURNAL
                     // ==========================================
@@ -643,10 +654,10 @@ fun LucidWatchApp() {
                                 scrollState = journalListState,
                                 contentPadding =
                                         PaddingValues(
-                                                top = 28.dp,
+                                                top = 24.dp,
                                                 bottom = 36.dp,
-                                                start = 12.dp,
-                                                end = 12.dp
+                                                start = 14.dp,
+                                                end = 14.dp
                                         )
                         ) { contentPadding ->
                             ScalingLazyColumn(
@@ -655,16 +666,32 @@ fun LucidWatchApp() {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     contentPadding = contentPadding
                             ) {
+                                // Top Header (matches Tabs 1 & 2 inline icon + label)
                                 item {
-                                    Icon(
-                                            imageVector = Icons.Rounded.Mic,
-                                            contentDescription = "Dream Recorder",
-                                            tint =
-                                                    if (isRecording) RecordingCrimson
-                                                    else PearlWhite,
-                                            modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.padding(bottom = 8.dp)
+                                    ) {
+                                        Icon(
+                                                imageVector = Icons.Rounded.Mic,
+                                                contentDescription = "Dream Recorder",
+                                                tint =
+                                                        when {
+                                                            isRecording -> RecordingCrimson
+                                                            recordings.isNotEmpty() ->
+                                                                    AmethystPurple
+                                                            else -> PlatinumGray
+                                                        },
+                                                modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                                text = "Dream Recorder",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = PearlWhite,
+                                                fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
 
                                 // Minimalist Record Medallion
@@ -672,7 +699,7 @@ fun LucidWatchApp() {
                                     Box(
                                             contentAlignment = Alignment.Center,
                                             modifier =
-                                                    Modifier.size(88.dp)
+                                                    Modifier.size(86.dp)
                                                             .clip(CircleShape)
                                                             .background(VelvetGraphite)
                                                             .border(
@@ -716,19 +743,19 @@ fun LucidWatchApp() {
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Spacer(modifier = Modifier.height(10.dp))
                                 }
 
-                                // Saved Recordings List
+                                // Saved Recordings List Header
                                 item {
                                     Text(
                                             text =
                                                     if (pendingDeleteFile != null)
-                                                            "TAP ✕ AGAIN TO DELETE"
+                                                            "TAP TRASH AGAIN TO DELETE"
                                                     else "RECORDINGS (${recordings.size})",
                                             style =
                                                     MaterialTheme.typography.labelSmall.copy(
-                                                            letterSpacing = 1.sp
+                                                            letterSpacing = 0.8.sp
                                                     ),
                                             color =
                                                     if (pendingDeleteFile != null) RecordingCrimson
@@ -819,7 +846,6 @@ fun LucidWatchApp() {
                                                                 Modifier.weight(1f)
                                                                         .padding(end = 6.dp)
                                                 )
-
                                                 // Embedded Trash Icon Inside the Card
                                                 Box(
                                                         contentAlignment = Alignment.Center,
