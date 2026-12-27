@@ -10,9 +10,9 @@
 ## Preview
 
 <div align="center">
-  [<video src="https://githubusercontent.com" controls width="240">
+  [<video src="https://github.com/user-attachments/assets/5d0396f3-4406-44fb-a935-b5c909e4f819" controls width="240">
     Your browser does not support the video tag. <a href="docs/lucidwatch.mp4">Watch demo video</a>.
-  </video>](https://github.com/user-attachments/assets/5d0396f3-4406-44fb-a935-b5c909e4f819)
+  </video>]
 </div>
 
 <br/>
