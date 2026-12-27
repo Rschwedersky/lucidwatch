@@ -13,12 +13,7 @@
 
 ## Preview
 
-<div align="center">
-  [<video src="https://github.com/user-attachments/assets/b034f68b-e5fc-451e-97f5-b4e5e7ff2225
-" controls width="240">
-    Your browser does not support the video tag. <a href="docs/lucidwatch.mp4">Watch demo video</a>.
-  </video>]
-</div>
+
 
 <br/>
 
@@ -68,6 +63,13 @@ LucidWatch is organized into **three horizontal swipeable tabs** designed in a l
 - All audio files are stored privately inside the app's local storage.
 
 > **A note on sleep and REM detection:** LucidWatch uses Wear OS Health Services for passive sleep/wake transitions (`USER_ACTIVITY_ASLEEP`) and hardware sensors (`SensorManager`) for 5-minute heart rate and movement snapshots. While tuned against overnight Galaxy Watch7 biometric data, this is a personal lucid-dreaming tool and not a medical sleep-stage monitor.
+
+<div align="center">
+  [<video src="https://github.com/user-attachments/assets/b034f68b-e5fc-451e-97f5-b4e5e7ff2225
+" controls width="240">
+    Your browser does not support the video tag. <a href="docs/lucidwatch.mp4">Watch demo video</a>.
+  </video>]
+</div>
 
 ## Battery and alarm behavior
 
