@@ -7,10 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.provider.Settings
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,6 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.material.*
 import java.io.File
 import kotlinx.coroutines.launch
@@ -49,8 +49,6 @@ fun LucidWatchApp() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val audioManager = remember { DreamAudioManager(context) }
-    val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
-    val preferences = remember { context.getSharedPreferences("lucid_prefs", Context.MODE_PRIVATE) }
 
     var rcEnabled by remember {
         mutableStateOf(RealityCheckScheduler.isRealityCheckEnabled(context))
@@ -64,42 +62,22 @@ fun LucidWatchApp() {
     var sleepSummary by remember {
         mutableStateOf(RealityCheckScheduler.getLastSleepSummary(context))
     }
+    var lastNightOnset by remember {
+        mutableStateOf(RealityCheckScheduler.getLastSleepOnsetTime(context))
+    }
+    var lastNightRemCues by remember {
+        mutableStateOf(RealityCheckScheduler.getLastNightRemCues(context))
+    }
     var isRecording by remember { mutableStateOf(false) }
     var playingFile by remember { mutableStateOf<String?>(null) }
     var recordings by remember { mutableStateOf(audioManager.listRecordings()) }
     var micPermissionWasPreviouslyRequested by remember { mutableStateOf(false) }
-    var activityPermissionWasPreviouslyRequested by remember { mutableStateOf(false) }
-    var vibrationTestStatus by remember { mutableStateOf("Tap to test vibration") }
-    var batteryOptimizationIgnored by remember {
-        mutableStateOf(powerManager.isIgnoringBatteryOptimizations(context.packageName))
-    }
-    var showBackgroundGuidance by remember {
-        mutableStateOf(
-                !batteryOptimizationIgnored &&
-                        !preferences.getBoolean("background_guidance_seen", false)
-        )
-    }
+    var sensorPermissionsPreviouslyRequested by remember { mutableStateOf(false) }
 
     fun refreshSummary() {
         sleepSummary = RealityCheckScheduler.getLastSleepSummary(context)
-    }
-
-    fun dismissBackgroundGuidance() {
-        preferences.edit().putBoolean("background_guidance_seen", true).apply()
-        showBackgroundGuidance = false
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                refreshSummary()
-                dailyCheckCount = RealityCheckScheduler.getDailyCheckCount(context)
-                batteryOptimizationIgnored =
-                        powerManager.isIgnoringBatteryOptimizations(context.packageName)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        lastNightOnset = RealityCheckScheduler.getLastSleepOnsetTime(context)
+        lastNightRemCues = RealityCheckScheduler.getLastNightRemCues(context)
     }
 
     val micPermissionLauncher =
@@ -118,55 +96,99 @@ fun LucidWatchApp() {
                 }
             }
 
-    val activityPermissionLauncher =
+    val bgHrPermissionLauncher =
             rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted
                 ->
-                if (granted) {
+                if (!granted) {
+                    Toast.makeText(
+                                    context,
+                                    "Allow Heart Rate 'All the time' for overnight REM cues",
+                                    Toast.LENGTH_LONG
+                            )
+                            .show()
+                }
+            }
+
+    fun requestBackgroundHrIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val bgPerm = Manifest.permission.BODY_SENSORS_BACKGROUND
+            val hasFg =
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.BODY_SENSORS) ==
+                            PackageManager.PERMISSION_GRANTED
+            val hasBg =
+                    ContextCompat.checkSelfPermission(context, bgPerm) ==
+                            PackageManager.PERMISSION_GRANTED
+            if (hasFg && !hasBg) {
+                bgHrPermissionLauncher.launch(bgPerm)
+            }
+        }
+    }
+
+    val sensorPermissionsLauncher =
+            rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestMultiplePermissions()
+            ) { perms ->
+                val activityGranted = perms[Manifest.permission.ACTIVITY_RECOGNITION] == true
+                if (activityGranted) {
                     scope.launch { SleepStateService.registerPassiveSleepListener(context) }
+                    requestBackgroundHrIfNeeded()
                 } else {
                     handlePermissionDenied(
                             context = context,
                             permission = Manifest.permission.ACTIVITY_RECOGNITION,
-                            wasPreviouslyRequested = activityPermissionWasPreviouslyRequested,
+                            wasPreviouslyRequested = sensorPermissionsPreviouslyRequested,
                             permissionLabel = "physical activity"
                     )
                 }
             }
 
-    fun requestRuntimePermission(permission: String) {
-        val reqPrefs = context.getSharedPreferences("permission_requests", Context.MODE_PRIVATE)
-        val key = "requested_" + permission.replace('.', '_')
-        val wasPreviouslyRequested = reqPrefs.getBoolean(key, false)
-        reqPrefs.edit().putBoolean(key, true).apply()
-
-        when (permission) {
-            Manifest.permission.RECORD_AUDIO -> {
-                micPermissionWasPreviouslyRequested = wasPreviouslyRequested
-                micPermissionLauncher.launch(permission)
-            }
-            Manifest.permission.ACTIVITY_RECOGNITION -> {
-                activityPermissionWasPreviouslyRequested = wasPreviouslyRequested
-                activityPermissionLauncher.launch(permission)
+    fun syncPassiveListener(rc: Boolean, rem: Boolean) {
+        val needed = buildList {
+            add(Manifest.permission.ACTIVITY_RECOGNITION)
+            add(Manifest.permission.BODY_SENSORS)
+            if (Build.VERSION.SDK_INT >= 34) {
+                add("android.permission.health.READ_HEART_RATE")
             }
         }
-    }
-
-    fun syncPassiveListener(rc: Boolean, rem: Boolean) {
-        val hasPerm =
-                ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.ACTIVITY_RECOGNITION
-                ) == PackageManager.PERMISSION_GRANTED
+        val missing =
+                needed.filter {
+                    ContextCompat.checkSelfPermission(context, it) !=
+                            PackageManager.PERMISSION_GRANTED
+                }
 
         if (rc || rem) {
-            if (hasPerm) {
+            if (missing.isEmpty()) {
                 scope.launch { SleepStateService.registerPassiveSleepListener(context) }
+                if (rem) requestBackgroundHrIfNeeded()
             } else {
-                requestRuntimePermission(Manifest.permission.ACTIVITY_RECOGNITION)
+                val reqPrefs =
+                        context.getSharedPreferences("permission_requests", Context.MODE_PRIVATE)
+                sensorPermissionsPreviouslyRequested =
+                        reqPrefs.getBoolean("requested_sensors", false)
+                reqPrefs.edit().putBoolean("requested_sensors", true).apply()
+                sensorPermissionsLauncher.launch(missing.toTypedArray())
             }
         } else {
             scope.launch { SleepStateService.unregisterPassiveSleepListener(context) }
         }
+    }
+
+    // Auto-sync listener and check READ_HEART_RATE_IN_BACKGROUND on app open
+    LaunchedEffect(Unit) {
+        if (rcEnabled || autoRemEnabled) {
+            syncPassiveListener(rcEnabled, autoRemEnabled)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshSummary()
+                dailyCheckCount = RealityCheckScheduler.getDailyCheckCount(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     Scaffold(timeText = { TimeText() }, modifier = Modifier.background(Color.Black)) {
@@ -204,7 +226,15 @@ fun LucidWatchApp() {
                                     audioManager.startRecording()
                                     isRecording = true
                                 } else {
-                                    requestRuntimePermission(Manifest.permission.RECORD_AUDIO)
+                                    val reqPrefs =
+                                            context.getSharedPreferences(
+                                                    "permission_requests",
+                                                    Context.MODE_PRIVATE
+                                            )
+                                    micPermissionWasPreviouslyRequested =
+                                            reqPrefs.getBoolean("requested_mic", false)
+                                    reqPrefs.edit().putBoolean("requested_mic", true).apply()
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             }
                         },
@@ -222,7 +252,6 @@ fun LucidWatchApp() {
                 )
                 Spacer(modifier = Modifier.height(6.dp))
             }
-
             item {
                 ToggleChip(
                         checked = rcEnabled,
@@ -240,7 +269,6 @@ fun LucidWatchApp() {
                 )
                 Spacer(modifier = Modifier.height(6.dp))
             }
-            // Stepper control to adjust daily reality checks (- / +)
             item {
                 Card(
                         onClick = {},
@@ -321,25 +349,6 @@ fun LucidWatchApp() {
                 Spacer(modifier = Modifier.height(6.dp))
             }
             item {
-                Chip(
-                        onClick = {
-                            Log.d("LucidWatch", "TEST VIBRATION BUTTON PRESSED")
-                            try {
-                                AlarmVibration.realityCheck(context)
-                                vibrationTestStatus = "Vibration command sent"
-                            } catch (e: Exception) {
-                                vibrationTestStatus = "Error: ${e.message}"
-                                Log.e("LucidWatch", "Test vibration failed", e)
-                            }
-                        },
-                        label = { Text("TEST VIBRATION") },
-                        secondaryLabel = { Text(vibrationTestStatus) },
-                        colors = ChipDefaults.chipColors(backgroundColor = Color(0xFF1565C0)),
-                        modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-            }
-            item {
                 ToggleChip(
                         checked = autoRemEnabled,
                         onCheckedChange = { active ->
@@ -349,17 +358,92 @@ fun LucidWatchApp() {
                             syncPassiveListener(rcEnabled, active)
                             refreshSummary()
                             if (active) {
-                                Toast.makeText(context, "Sleep cues enabled", Toast.LENGTH_SHORT)
+                                Toast.makeText(
+                                                context,
+                                                "Biometric REM cues enabled",
+                                                Toast.LENGTH_SHORT
+                                        )
                                         .show()
                             }
                         },
-                        label = { Text("Overnight cues") },
-                        secondaryLabel = { Text("Schedule after sleep starts") },
+                        label = { Text("Overnight REM cues") },
+                        secondaryLabel = { Text("Biometric HR + stillness") },
                         toggleControl = { Switch(checked = autoRemEnabled) },
                         modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
+            // --- LAST NIGHT REM ALARMS CARDS ---
+            item {
+                Text(
+                        text =
+                                if (lastNightOnset != null) "Last night (sleep $lastNightOnset)"
+                                else "Last night REM cues",
+                        style = MaterialTheme.typography.caption1,
+                        color = Color(0xFFCE93D8),
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+            if (lastNightRemCues.isEmpty()) {
+                item {
+                    Card(
+                            onClick = { refreshSummary() },
+                            backgroundPainter =
+                                    CardDefaults.cardBackgroundPainter(
+                                            startBackgroundColor = Color(0xFF1A1625),
+                                            endBackgroundColor = Color(0xFF1A1625)
+                                    ),
+                            modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                                text =
+                                        if (lastNightOnset == null) "No sleep recorded yet"
+                                        else "0 REM cues triggered",
+                                style = MaterialTheme.typography.caption2,
+                                color = Color(0xFFB0BEC5),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+            } else {
+                itemsIndexed(lastNightRemCues) { index, cueTime ->
+                    TitleCard(
+                            onClick = { refreshSummary() },
+                            title = {
+                                Text(
+                                        text = "REM Cue #${index + 1}",
+                                        color = Color(0xFFE1BEE7),
+                                        fontWeight = FontWeight.Bold
+                                )
+                            },
+                            time = {
+                                Text(
+                                        text = cueTime,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                )
+                            },
+                            backgroundPainter =
+                                    CardDefaults.cardBackgroundPainter(
+                                            startBackgroundColor = Color(0xFF2A1B3D),
+                                            endBackgroundColor = Color(0xFF1A1625)
+                                    ),
+                            modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                                text = "HR surge + stillness detected",
+                                style = MaterialTheme.typography.caption3,
+                                color = Color(0xFFB0BEC5)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+            // Daytime reality checks summary card
             item {
                 Card(
                         onClick = { refreshSummary() },

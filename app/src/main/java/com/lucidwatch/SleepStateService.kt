@@ -12,7 +12,6 @@ import kotlinx.coroutines.guava.await
 class SleepStateService : PassiveListenerService() {
 
     override fun onUserActivityInfoReceived(info: UserActivityInfo) {
-        // Ignore unknown states so brief sensor drops don't reset your daily schedule
         if (info.userActivityState == UserActivityState.USER_ACTIVITY_UNKNOWN) return
 
         val isAsleep = info.userActivityState == UserActivityState.USER_ACTIVITY_ASLEEP
@@ -24,11 +23,13 @@ class SleepStateService : PassiveListenerService() {
             val cal = Calendar.getInstance().apply { timeInMillis = stateChangeMillis }
             val hour = cal.get(Calendar.HOUR_OF_DAY)
 
-            val isNightSleep = hour >= 20 || hour < 5
+            val isNightSleep = hour >= 20 || hour < 8
             if (isNightSleep && RealityCheckScheduler.isAutoRemEnabled(this)) {
-                RealityCheckScheduler.scheduleNightCuesFrom(this, stateChangeMillis)
+                RealityCheckScheduler.startNewNightSession(this, stateChangeMillis)
+                RealityCheckScheduler.scheduleNextBiometricSample(this, delayMs = 30_000L)
             }
         } else {
+            RealityCheckScheduler.cancelBiometricSampling(this)
             RealityCheckScheduler.cancelNightCues(this)
         }
     }
