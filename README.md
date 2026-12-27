@@ -1,8 +1,8 @@
-
+﻿
 
 
 ﻿<h1>
-  <img src="app/src/main/res/mipmap-hdpi/ic_launcher_round.png" alt="LucidWatch Icon" width="38" align="top" />
+  <img src="app/src/main/res/mipmap-hdpi/ic_launcher_round.png" alt="LucidWatch Icon" width="68" align="top" />
   LucidWatch
 </h1>
 
