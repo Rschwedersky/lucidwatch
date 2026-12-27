@@ -1,3 +1,6 @@
+
+
+
 ﻿<h1>
   <img src="app/src/main/res/mipmap-hdpi/ic_launcher_round.png" alt="LucidWatch Icon" width="38" align="top" />
   LucidWatch
@@ -10,7 +13,8 @@
 ## Preview
 
 <div align="center">
-  [<video src="https://github.com/user-attachments/assets/5d0396f3-4406-44fb-a935-b5c909e4f819" controls width="240">
+  [<video src="https://github.com/user-attachments/assets/b034f68b-e5fc-451e-97f5-b4e5e7ff2225
+" controls width="240">
     Your browser does not support the video tag. <a href="docs/lucidwatch.mp4">Watch demo video</a>.
   </video>]
 </div>
