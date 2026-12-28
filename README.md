@@ -20,17 +20,17 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <strong>Tab 1 · Reality Checks</strong><br/>
+      <strong>Reality Checks</strong><br/>
       <img src="docs/tab1.png" width="200" alt="Reality Checks Tab" /><br/>
       <sub>Toggle daytime checks and adjust frequency (1–24/day) with semicircular + / − controls.</sub>
     </td>
     <td align="center" width="33%">
-      <strong>Tab 2 · Overnight REM</strong><br/>
+      <strong>Overnight REM</strong><br/>
       <img src="docs/tab2.png" width="200" alt="Overnight REM Tab" /><br/>
       <sub>Enable biometric REM cues and view last night's sleep onset and triggered REM timestamps.</sub>
     </td>
     <td align="center" width="33%">
-      <strong>Tab 3 · Dream Recorder</strong><br/>
+      <strong>Dream Recorder</strong><br/>
       <img src="docs/tab3.png" width="200" alt="Dream Recorder Tab" /><br/>
       <sub>One-tap voice capture upon waking, playback controls, and two-tap safe deletion.</sub>
     </td>
@@ -41,13 +41,13 @@
 
 LucidWatch is organized into **three horizontal swipeable tabs** designed in a low-glare **Night Horology** dark palette (`#0B0B0D` Obsidian Black, `#16161A` Velvet Graphite, `#9D4EDD` Amethyst Purple, and `#D4A324` Mustard Gold):
 
-### ☀️ Tab 1: Wake-anchored daytime reality checks
+### ☀️ Wake-anchored daytime reality checks
 - Toggle **Reality Checks** on or off using the central pill switch to automatically schedule reminders across your **16-hour waking window**, starting from the exact timestamp Health Services detects you woke up (with a 20-minute initial buffer).
 - Adjust your daily reminder frequency anytime from **1 to 24 checks per waking day** (default: **5**) using the semicircular **+ / −** controls above and below the main switch.
 - Reminders are stratified into equal time slices across your waking day with randomized jitter so they never cluster or feel predictable.
 - Each reminder delivers a short two-pulse vibration (second pulse stronger) and automatically skips if you are charging or taking a daytime nap.
 
-### 🌌 Tab 2: Biometric overnight REM cues
+### 🌌 Biometric overnight REM cues
 - Toggle **Overnight REM** to combine passive sleep-onset detection with low-power biometric sampling.
 - Once nighttime sleep begins (`20:00–05:00`), LucidWatch wakes every **5 minutes** via exact alarms to briefly sample:
   - **Heart Rate (`Sensor.TYPE_HEART_RATE`)** — detects surges of **≥ +4 BPM** above your rolling 45-minute baseline minimum.
@@ -56,7 +56,7 @@ LucidWatch is organized into **three horizontal swipeable tabs** designed in a l
 - The **Last Night REM log card** displays your sleep onset time alongside all REM cue timestamps triggered overnight.
 - Biometric sampling stops automatically when the watch detects you are awake.
 
-### 🎙️ Tab 3: Dream voice recorder & journal
+### 🎙️ Dream voice recorder & journal
 - Tap the circular **RECORD** medallion right after waking to capture a voice note; tap **STOP** to save it locally on the watch.
 - Browse saved recordings in the **Recordings** list below the medallion and tap any card to play or stop playback.
 - Tap the trash icon inside a recording card twice within 3 seconds to safely delete an entry.
