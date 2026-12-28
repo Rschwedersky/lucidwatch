@@ -14,8 +14,25 @@ class SleepStateService : PassiveListenerService() {
     override fun onUserActivityInfoReceived(info: UserActivityInfo) {
         if (info.userActivityState == UserActivityState.USER_ACTIVITY_UNKNOWN) return
 
+        val stateName =
+                when (info.userActivityState) {
+                    UserActivityState.USER_ACTIVITY_ASLEEP -> "ASLEEP"
+                    UserActivityState.USER_ACTIVITY_PASSIVE -> "PASSIVE"
+                    UserActivityState.USER_ACTIVITY_EXERCISE -> "EXERCISE"
+                    else -> "UNKNOWN"
+                }
+
         val isAsleep = info.userActivityState == UserActivityState.USER_ACTIVITY_ASLEEP
         val stateChangeMillis = info.stateChangeTime.toEpochMilli()
+
+        // Log state transition into passive_sleep_log.csv
+        LucidLogger.logEvent(
+                context = this,
+                sleepState = stateName,
+                metric = "STATE_CHANGE",
+                value = "0",
+                timestamp = info.stateChangeTime
+        )
 
         RealityCheckScheduler.setUserAsleep(this, isAsleep, stateChangeMillis)
 
@@ -25,6 +42,13 @@ class SleepStateService : PassiveListenerService() {
 
             val isNightSleep = hour >= 20 || hour < 8
             if (isNightSleep && RealityCheckScheduler.isAutoRemEnabled(this)) {
+                LucidLogger.logEvent(
+                        context = this,
+                        sleepState = "ASLEEP",
+                        metric = "NIGHT_SESSION_START",
+                        value = "1",
+                        timestamp = info.stateChangeTime
+                )
                 RealityCheckScheduler.startNewNightSession(this, stateChangeMillis)
                 RealityCheckScheduler.scheduleNextBiometricSample(this, delayMs = 30_000L)
             }
@@ -48,12 +72,14 @@ class SleepStateService : PassiveListenerService() {
                                 .setShouldUserActivityInfoBeRequested(true)
                                 .build()
                 client.setPassiveListenerServiceAsync(SleepStateService::class.java, config).await()
+                LucidLogger.logEvent(context, "UNKNOWN", "REGISTERED", "1")
             }
         }
 
         suspend fun unregisterPassiveSleepListener(context: Context) {
             val client = HealthServices.getClient(context).passiveMonitoringClient
             client.clearPassiveListenerServiceAsync().await()
+            LucidLogger.logEvent(context, "UNKNOWN", "UNREGISTERED", "0")
         }
     }
 }

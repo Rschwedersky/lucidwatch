@@ -11,6 +11,12 @@
     <uses-permission android:name="android.permission.BODY_SENSORS" />
     <uses-permission android:name="android.permission.BODY_SENSORS_BACKGROUND" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+
 
 
     <queries>
@@ -47,10 +53,18 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+                <service
+                    android:name=".BiometricSamplingService"
+                    android:exported="false"
+                    android:foregroundServiceType="health" />
+                <service
+                    android:name=".SleepStateService"
+                    android:exported="true"
+                    android:permission="com.google.android.wearable.healthservices.permission.PASSIVE_DATA_BINDING">
+                    <intent-filter>
+                        <action android:name="androidx.health.services.client.PASSIVE_DATA_BINDING" />
+                    </intent-filter>
+                </service>
 
-        <service
-            android:name=".SleepStateService"
-            android:exported="true"
-            android:permission="com.google.android.wearable.healthservices.permission.PASSIVE_DATA_BINDING" />
     </application>
 </manifest>

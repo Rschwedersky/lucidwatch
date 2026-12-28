@@ -3,33 +3,32 @@ package com.lucidwatch
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.util.Log
-import kotlin.math.sqrt
+import androidx.core.content.ContextCompat
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class LucidAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+        if (intent.action == Intent.ACTION_DATE_CHANGED ||
+                        intent.action == Intent.ACTION_TIME_CHANGED ||
+                        intent.action == Intent.ACTION_TIMEZONE_CHANGED
+        ) {
+            Log.d("LucidAlarm", "Clock/date changed; rebuilding daytime schedule")
             if (RealityCheckScheduler.isRealityCheckEnabled(context)) {
                 RealityCheckScheduler.scheduleAllDaytimeChecksFromWake(context)
             }
-            if (intent.action == Intent.ACTION_DATE_CHANGED ||
-                            intent.action == Intent.ACTION_TIME_CHANGED ||
-                            intent.action == Intent.ACTION_TIMEZONE_CHANGED
-            ) {
-                Log.d("LucidAlarm", "Clock/date changed; rebuilding daytime schedule")
+            return
+        }
+
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            if (RealityCheckScheduler.isRealityCheckEnabled(context)) {
                 RealityCheckScheduler.scheduleAllDaytimeChecksFromWake(context)
-                return
             }
 
             if (RealityCheckScheduler.isRealityCheckEnabled(context) ||
@@ -44,6 +43,21 @@ class LucidAlarmReceiver : BroadcastReceiver() {
                     }
                 }
             }
+
+            return
+        }
+
+        if (intent.action == "com.lucidwatch.ACTION_DEBUG_SET_ASLEEP") {
+            val asleep = intent.getBooleanExtra("asleep", true)
+
+            RealityCheckScheduler.setAutoRemEnabled(context, true)
+            RealityCheckScheduler.setUserAsleep(context, asleep)
+
+            Log.d(
+                    "LucidAlarm",
+                    "DEBUG sleep state set: asleep=$asleep, " +
+                            "autoRem=${RealityCheckScheduler.isAutoRemEnabled(context)}"
+            )
             return
         }
 
@@ -62,8 +76,9 @@ class LucidAlarmReceiver : BroadcastReceiver() {
                                     "LucidWatch:RealityCheck"
                             )
                     try {
-                        wakeLock.acquire(5_000L)
+                        wakeLock.acquire(65_000L)
                         AlarmVibration.realityCheck(context)
+                        LucidLogger.logEvent(context, "AWAKE", "REALITY_CHECK", "FIRED")
                     } finally {
                         if (wakeLock.isHeld) wakeLock.release()
                     }
@@ -79,142 +94,89 @@ class LucidAlarmReceiver : BroadcastReceiver() {
                                     "LucidWatch:NightCue"
                             )
                     try {
-                        wakeLock.acquire(5_000L)
+                        wakeLock.acquire(65_000L)
                         AlarmVibration.nightCue(context)
+                        LucidLogger.logEvent(context, "ASLEEP", "NIGHT_CUE", "FIRED")
                     } finally {
                         if (wakeLock.isHeld) wakeLock.release()
                     }
                 }
             }
             RealityCheckScheduler.ACTION_BIOMETRIC_SAMPLE -> {
+                val prefs = context.getSharedPreferences("lucid_prefs", Context.MODE_PRIVATE)
+
                 val forceTest = intent.getBooleanExtra("force_test", false)
+                val simulateRem = intent.getBooleanExtra("simulate_rem", false)
+
+                // Prepare simulated sleep state for testing.
+                if (simulateRem) {
+                    val twoHoursAgo = System.currentTimeMillis() - (2 * 3_600_000L)
+
+                    prefs.edit()
+                            .putBoolean("auto_rem_enabled", true)
+                            .putBoolean("is_user_asleep", true)
+                            .putLong("sleep_onset_millis", twoHoursAgo)
+                            .putString("hr_history_csv", "60.0,61.0,60.0,62.0,60.0,61.0")
+                            .putInt("rem_confirm_count", 1)
+                            .remove("last_rem_cue_millis")
+                            .apply()
+                }
+
+                // Skip sampling when the user is not sleeping,
+                // Auto REM is disabled, or the watch is charging.
                 if (!forceTest &&
+                                !simulateRem &&
                                 (batteryManager.isCharging ||
                                         !RealityCheckScheduler.isUserAsleep(context) ||
                                         !RealityCheckScheduler.isAutoRemEnabled(context))
                 ) {
+                    Log.d(
+                            "LucidAlarm",
+                            "Biometric sample skipped: " +
+                                    "charging=${batteryManager.isCharging}, " +
+                                    "asleep=${RealityCheckScheduler.isUserAsleep(context)}, " +
+                                    "autoRem=${RealityCheckScheduler.isAutoRemEnabled(context)}"
+                    )
                     return
                 }
 
-                if (!forceTest) {
+                // Schedule the next sample before starting this one.
+                if (!forceTest && !simulateRem) {
                     RealityCheckScheduler.scheduleNextBiometricSample(context)
                 }
 
-                val pendingResult = goAsync()
-                val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-                val wakeLock =
-                        powerManager.newWakeLock(
-                                PowerManager.PARTIAL_WAKE_LOCK,
-                                "LucidWatch:BiometricSample"
-                        )
-                wakeLock.acquire(25_000L)
+                // Delegate all sensor collection to the foreground service.
+                val serviceIntent =
+                        Intent(context, BiometricSamplingService::class.java).apply {
+                            action = BiometricSamplingService.ACTION_SAMPLE
 
-                CoroutineScope(Dispatchers.IO).launch {
-                    val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-                    val prefs = context.getSharedPreferences("lucid_prefs", Context.MODE_PRIVATE)
+                            putExtra(BiometricSamplingService.EXTRA_FORCE_TEST, forceTest)
 
-                    var totalSteps: Float? = null
-                    var validBpm: Float? = null
-                    val accelMagnitudes = mutableListOf<Double>()
-
-                    val listener =
-                            object : SensorEventListener {
-                                override fun onSensorChanged(event: SensorEvent) {
-                                    when (event.sensor.type) {
-                                        Sensor.TYPE_STEP_COUNTER -> {
-                                            if (totalSteps == null) totalSteps = event.values[0]
-                                        }
-                                        Sensor.TYPE_ACCELEROMETER -> {
-                                            val x = event.values[0].toDouble()
-                                            val y = event.values[1].toDouble()
-                                            val z = event.values[2].toDouble()
-                                            accelMagnitudes.add(sqrt(x * x + y * y + z * z))
-                                        }
-                                        Sensor.TYPE_HEART_RATE -> {
-                                            val bpm = event.values.firstOrNull() ?: 0f
-                                            if (bpm > 30f &&
-                                                            event.accuracy >=
-                                                                    SensorManager
-                                                                            .SENSOR_STATUS_ACCURACY_LOW
-                                            ) {
-                                                validBpm = bpm
-                                            }
-                                        }
-                                    }
-                                }
-                                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-                            }
-
-                    try {
-                        sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let {
-                            sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL)
-                        }
-                        sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-                            sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL)
-                        }
-                        sm.getDefaultSensor(Sensor.TYPE_HEART_RATE)?.let {
-                            sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL)
+                            putExtra(BiometricSamplingService.EXTRA_SIMULATE_REM, simulateRem)
                         }
 
-                        val deadline = System.currentTimeMillis() + 18_000L
-                        delay(2_000L)
-                        while (validBpm == null && System.currentTimeMillis() < deadline) {
-                            delay(500L)
-                        }
-                    } finally {
-                        sm.unregisterListener(listener)
+                try {
+                    ContextCompat.startForegroundService(context, serviceIntent)
 
-                        val stepsDelta =
-                                totalSteps?.let { current ->
-                                    val prev = prefs.getFloat("last_step_counter", -1f)
-                                    prefs.edit().putFloat("last_step_counter", current).apply()
-                                    if (prev >= 0f && current >= prev) (current - prev).toDouble()
-                                    else 0.0
-                                }
-                                        ?: 0.0
+                    Log.d(
+                            "LucidAlarm",
+                            "Biometric sampling service requested " +
+                                    "(forceTest=$forceTest, simulateRem=$simulateRem)"
+                    )
+                } catch (e: Exception) {
+                    Log.e("LucidAlarm", "Failed to start biometric sampling service", e)
 
-                        val movementStd =
-                                if (accelMagnitudes.size >= 2) {
-                                    val mean = accelMagnitudes.average()
-                                    sqrt(
-                                            accelMagnitudes
-                                                    .map { (it - mean) * (it - mean) }
-                                                    .average()
-                                    )
-                                } else {
-                                    1.0
-                                }
+                    // Record service-start failure.
+                    LucidLogger.logEvent(
+                            context,
+                            "ASLEEP",
+                            "HR_SERVICE_ERROR",
+                            e.javaClass.simpleName
+                    )
 
-                        if (validBpm != null) {
-                            val bpm = validBpm!!
-                            Log.d(
-                                    "LucidAlarm",
-                                    "Sleep sample (test=$forceTest): HR=$bpm, moveStd=${"%.4f".format(movementStd)}, steps=$stepsDelta"
-                            )
-                            if (forceTest) {
-                                // Simulate REM confirmed + fire vibration immediately if wrist is
-                                // still
-                                if (movementStd < 0.08) {
-                                    AlarmVibration.nightCue(context)
-                                    Log.d("LucidAlarm", "TEST REM CUE VIBRATION FIRED!")
-                                } else {
-                                    Log.d(
-                                            "LucidAlarm",
-                                            "TEST REM skipped: wrist moved (std=$movementStd)"
-                                    )
-                                }
-                            } else {
-                                evaluateRemAndTrigger(context, prefs, bpm, movementStd, stepsDelta)
-                            }
-                        } else {
-                            Log.w(
-                                    "LucidAlarm",
-                                    "Sleep sample: HR sensor returned null (check wrist fit / permission)"
-                            )
-                        }
-
-                        if (wakeLock.isHeld) wakeLock.release()
-                        pendingResult.finish()
+                    // Restore the simulated state after a failed test.
+                    if (simulateRem) {
+                        prefs.edit().putBoolean("is_user_asleep", false).apply()
                     }
                 }
             }
@@ -231,7 +193,6 @@ class LucidAlarmReceiver : BroadcastReceiver() {
         val now = System.currentTimeMillis()
         val sleepOnset = prefs.getLong("sleep_onset_millis", now)
         val elapsedMinutes = (now - sleepOnset) / 60_000L
-
         val history =
                 prefs.getString("hr_history_csv", "")
                         .orEmpty()
@@ -241,29 +202,35 @@ class LucidAlarmReceiver : BroadcastReceiver() {
                         .toMutableList()
         history.add(bpm)
         prefs.edit().putString("hr_history_csv", history.joinToString(",")).apply()
-
         if (elapsedMinutes < 90L || history.size < 6) {
             Log.d("LucidAlarm", "REM skip: elapsed=${elapsedMinutes}m, samples=${history.size}")
+            LucidLogger.logEvent(
+                    context,
+                    "ASLEEP",
+                    "REM_SKIP",
+                    "elapsed=${elapsedMinutes}m;n=${history.size}"
+            )
             return
         }
-
         val previousSamples = history.dropLast(1)
         if (previousSamples.isEmpty()) return
         val baselineMin = previousSamples.reduce { acc, v -> minOf(acc, v) }
-
         val isStill = movementStd < 0.08 && stepsDelta <= 5.0
         val isHrElevated = bpm >= (baselineMin + 4.0f)
-
         val prevConfirm = prefs.getInt("rem_confirm_count", 0)
         val newConfirm = if (isStill && isHrElevated) prevConfirm + 1 else 0
         prefs.edit().putInt("rem_confirm_count", newConfirm).apply()
-
-        Log.d(
-                "LucidAlarm",
-                "REM eval: bpm=$bpm, base=$baselineMin, move=${"%.4f".format(movementStd)}, confirm=$newConfirm"
-        )
-
+        val evalSummary =
+                "bpm=${bpm.toInt()};base=${baselineMin.toInt()};std=${String.format(Locale.US, "%.3f", movementStd)};c=$newConfirm"
+        Log.d("LucidAlarm", "REM eval: $evalSummary")
+        LucidLogger.logEvent(context, "ASLEEP", "REM_EVAL", evalSummary)
         if (newConfirm >= 2) {
+            LucidLogger.logEvent(
+                    context,
+                    "ASLEEP",
+                    "REM_CUE",
+                    "TRIGGERED(bpm=${bpm.toInt()};base=${baselineMin.toInt()})"
+            )
             RealityCheckScheduler.triggerBiometricRemCue(context)
         }
     }

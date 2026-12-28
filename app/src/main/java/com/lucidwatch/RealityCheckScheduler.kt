@@ -73,9 +73,12 @@ object RealityCheckScheduler {
         val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
         Log.d("LucidAlarm", "Biometric REM detected at $timeStr -> firing cue!")
 
-        val intent =
-                Intent(context, LucidAlarmReceiver::class.java).apply { action = ACTION_NIGHT_CUE }
-        context.sendBroadcast(intent)
+        val batteryManager =
+                context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+        if (!batteryManager.isCharging) {
+            AlarmVibration.nightCue(context)
+            LucidLogger.logEvent(context, "ASLEEP", "NIGHT_CUE", "FIRED")
+        }
     }
 
     /** Returns formatted HH:mm strings for every REM cue triggered last night. */
@@ -191,8 +194,15 @@ object RealityCheckScheduler {
         if (asleep) {
             // Cancel any leftover daytime alarms while sleeping
             cancelAllDaytimeChecks(context)
+            if (!wasAsleep && isAutoRemEnabled(context)) {
+                startNewNightSession(context, stateChangeMillis)
+                scheduleNextBiometricSample(context, delayMs = 30_000L)
+                Log.d("LucidAlarm", "Sleep detected -> biometric sampling scheduled in 30s")
+            }
         } else if (wasAsleep) {
-            // Transitioned from asleep -> awake: use Health Services' exact wake-up timestamp
+            // Transitioned from asleep -> awake: stop overnight sampling and schedule daytime
+            // checks
+            cancelBiometricSampling(context)
             prefs.edit().putLong(KEY_WAKE_TIME, stateChangeMillis).apply()
             Log.d("LucidAlarm", "Wake-up detected at ${Date(stateChangeMillis)}")
             if (isRealityCheckEnabled(context)) {
