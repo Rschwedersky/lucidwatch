@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -17,7 +18,6 @@ object RealityCheckScheduler {
 
     // Change this default anytime, or adjust at runtime via setDailyCheckCount()
     const val DEFAULT_DAILY_CHECKS = 5
-    const val ACTION_BIOMETRIC_SAMPLE = "com.lucidwatch.ACTION_BIOMETRIC_SAMPLE"
 
     private const val WAKING_WINDOW_HOURS = 16L
     private const val MIN_FIRST_DELAY_MINUTES = 20L
@@ -32,8 +32,6 @@ object RealityCheckScheduler {
     private const val KEY_WAKE_TIME = "wake_time_millis"
     private const val KEY_DAILY_CHECK_COUNT = "daily_check_count"
     private const val KEY_DAYTIME_SCHEDULE = "daytime_schedule_csv"
-    private const val BIOMETRIC_REQUEST_CODE = 3001
-    private const val BIOMETRIC_INTERVAL_MS = 5 * 60_000L // 5 minutes
     private const val KEY_LAST_REM_CUE = "last_rem_cue_millis"
     private const val REM_COOLDOWN_MS = 45 * 60_000L
     private const val KEY_FIRED_REM_CUES = "fired_rem_cues_csv"
@@ -55,19 +53,17 @@ object RealityCheckScheduler {
                 .apply()
     }
 
-    fun triggerBiometricRemCue(context: Context) {
-        if (!isAutoRemEnabled(context) || !isUserAsleep(context)) return
+    fun triggerBiometricRemCue(context: Context): Boolean {
+        if (!isAutoRemEnabled(context) || !isUserAsleep(context)) return false
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val lastCue = prefs.getLong(KEY_LAST_REM_CUE, 0L)
 
-        if (now - lastCue < REM_COOLDOWN_MS) return
+        if (now - lastCue < REM_COOLDOWN_MS) return false
 
-        // Append this cue's timestamp to the night's fired list
         val existing = prefs.getString(KEY_FIRED_REM_CUES, "").orEmpty()
         val updated = if (existing.isEmpty()) "$now" else "$existing,$now"
-
         prefs.edit().putLong(KEY_LAST_REM_CUE, now).putString(KEY_FIRED_REM_CUES, updated).apply()
 
         val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
@@ -78,7 +74,9 @@ object RealityCheckScheduler {
         if (!batteryManager.isCharging) {
             AlarmVibration.nightCue(context)
             LucidLogger.logEvent(context, "ASLEEP", "NIGHT_CUE", "FIRED")
+            return true
         }
+        return false
     }
 
     /** Returns formatted HH:mm strings for every REM cue triggered last night. */
@@ -100,36 +98,6 @@ object RealityCheckScheduler {
                         .getLong(KEY_SLEEP_ONSET, 0L)
         if (onset <= 0L) return null
         return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(onset))
-    }
-
-    fun scheduleNextBiometricSample(context: Context, delayMs: Long = BIOMETRIC_INTERVAL_MS) {
-        if (!isAutoRemEnabled(context) || !isUserAsleep(context)) return
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        if (!alarmManager.canScheduleExactAlarms()) return
-
-        alarmManager.setExactAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                System.currentTimeMillis() + delayMs,
-                getBiometricPendingIntent(context)
-        )
-    }
-
-    fun cancelBiometricSampling(context: Context) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarmManager.cancel(getBiometricPendingIntent(context))
-    }
-
-    private fun getBiometricPendingIntent(context: Context): PendingIntent {
-        val intent =
-                Intent(context, LucidAlarmReceiver::class.java).apply {
-                    action = ACTION_BIOMETRIC_SAMPLE
-                }
-        return PendingIntent.getBroadcast(
-                context,
-                BIOMETRIC_REQUEST_CODE,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
     }
 
     fun isRealityCheckEnabled(context: Context): Boolean =
@@ -187,22 +155,35 @@ object RealityCheckScheduler {
             stateChangeMillis: Long = System.currentTimeMillis()
     ) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val wasAsleep = prefs.getBoolean(KEY_IS_ASLEEP, false)
+        val lastWake = prefs.getLong(KEY_WAKE_TIME, 0L)
 
+        // Guard first — reject stale or duplicate callbacks before changing anything
+        if (stateChangeMillis <= lastWake) {
+            Log.d("LucidAlarm", "Ignoring stale state change: $stateChangeMillis <= $lastWake")
+            return
+        }
+
+        val wasAsleep = prefs.getBoolean(KEY_IS_ASLEEP, false)
         prefs.edit().putBoolean(KEY_IS_ASLEEP, asleep).apply()
 
         if (asleep) {
-            // Cancel any leftover daytime alarms while sleeping
             cancelAllDaytimeChecks(context)
             if (!wasAsleep && isAutoRemEnabled(context)) {
-                startNewNightSession(context, stateChangeMillis)
-                scheduleNextBiometricSample(context, delayMs = 30_000L)
-                Log.d("LucidAlarm", "Sleep detected -> biometric sampling scheduled in 30s")
+                val lastOnset = prefs.getLong(KEY_SLEEP_ONSET, 0L)
+                val isNewNight = lastOnset == 0L || (stateChangeMillis - lastOnset) > 4 * 3_600_000L
+                if (isNewNight) {
+                    startNewNightSession(context, stateChangeMillis)
+                }
+                val svc = Intent(context, BiometricSamplingService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(svc)
+                } else {
+                    context.startService(svc)
+                }
+                Log.d("LucidAlarm", "Sleep detected -> BiometricSamplingService started")
             }
         } else if (wasAsleep) {
-            // Transitioned from asleep -> awake: stop overnight sampling and schedule daytime
-            // checks
-            cancelBiometricSampling(context)
+            context.stopService(Intent(context, BiometricSamplingService::class.java))
             prefs.edit().putLong(KEY_WAKE_TIME, stateChangeMillis).apply()
             Log.d("LucidAlarm", "Wake-up detected at ${Date(stateChangeMillis)}")
             if (isRealityCheckEnabled(context)) {
@@ -343,7 +324,7 @@ object RealityCheckScheduler {
     }
 
     fun cancelNightCues(context: Context) {
-        cancelBiometricSampling(context)
+        context.stopService(Intent(context, BiometricSamplingService::class.java))
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         for (i in 0..2) {
             val intent =

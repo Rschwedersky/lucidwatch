@@ -50,10 +50,8 @@ class SleepStateService : PassiveListenerService() {
                         timestamp = info.stateChangeTime
                 )
                 RealityCheckScheduler.startNewNightSession(this, stateChangeMillis)
-                RealityCheckScheduler.scheduleNextBiometricSample(this, delayMs = 30_000L)
             }
         } else {
-            RealityCheckScheduler.cancelBiometricSampling(this)
             RealityCheckScheduler.cancelNightCues(this)
         }
     }

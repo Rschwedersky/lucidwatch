@@ -6,286 +6,209 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.BatteryManager
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.os.SystemClock
 import android.util.Log
-import androidx.core.app.ServiceCompat
+import androidx.core.app.NotificationCompat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class BiometricSamplingService : Service() {
 
-    companion object {
-        const val ACTION_SAMPLE = "com.lucidwatch.BIOMETRIC_SERVICE_SAMPLE"
-        const val EXTRA_FORCE_TEST = "force_test"
-        const val EXTRA_SIMULATE_REM = "simulate_rem"
-
-        private const val TAG = "LucidAlarm"
-        private const val CHANNEL_ID = "biometric_sampling"
-        private const val NOTIFICATION_ID = 4102
-        private const val SAMPLE_TIMEOUT_MS = 60_000L
-    }
-
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-    private var samplingJob: Job? = null
+    private val scope = CoroutineScope(Dispatchers.IO)
+    private var loopJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (samplingJob?.isActive == true) {
-            Log.w(TAG, "Sampling already running; ignoring duplicate start")
-            return START_NOT_STICKY
-        }
-
-        val forceTest = intent?.getBooleanExtra(EXTRA_FORCE_TEST, false) ?: false
-        val simulateRem = intent?.getBooleanExtra(EXTRA_SIMULATE_REM, false) ?: false
-
+    override fun onCreate() {
+        super.onCreate()
         createNotificationChannel()
-
-        val notification =
-                Notification.Builder(this, CHANNEL_ID)
-                        .setSmallIcon(R.mipmap.ic_launcher)
-                        .setContentTitle("LucidWatch")
-                        .setContentText("Collecting sleep sensor data")
-                        .setCategory(Notification.CATEGORY_SERVICE)
-                        .setOngoing(true)
-                        .setOnlyAlertOnce(true)
-                        .build()
-
-        try {
-            ServiceCompat.startForeground(
-                    this,
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not start health foreground service", e)
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-
-        samplingJob =
-                serviceScope.launch {
-                    val prefs = getSharedPreferences("lucid_prefs", Context.MODE_PRIVATE)
-                    val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-
-                    val totalSteps = AtomicReference<Float?>(null)
-                    val validBpm = AtomicReference<Float?>(null)
-                    val accelMagnitudes = mutableListOf<Double>()
-
-                    val listener =
-                            object : SensorEventListener {
-                                override fun onSensorChanged(event: SensorEvent) {
-                                    when (event.sensor.type) {
-                                        Sensor.TYPE_STEP_COUNTER -> {
-                                            totalSteps.compareAndSet(null, event.values[0])
-                                        }
-                                        Sensor.TYPE_ACCELEROMETER -> {
-                                            val x = event.values[0].toDouble()
-                                            val y = event.values[1].toDouble()
-                                            val z = event.values[2].toDouble()
-
-                                            synchronized(accelMagnitudes) {
-                                                accelMagnitudes.add(sqrt(x * x + y * y + z * z))
-                                            }
-                                        }
-                                        Sensor.TYPE_HEART_RATE -> {
-                                            val bpm = event.values.firstOrNull() ?: 0f
-
-                                            Log.d(
-                                                    TAG,
-                                                    "HR event: $bpm (accuracy=${event.accuracy})"
-                                            )
-
-                                            if (bpm > 30f &&
-                                                            event.accuracy >=
-                                                                    SensorManager
-                                                                            .SENSOR_STATUS_ACCURACY_LOW
-                                            ) {
-                                                validBpm.set(bpm)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-                            }
-
-                    try {
-                        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                        wakeLock =
-                                pm.newWakeLock(
-                                                PowerManager.PARTIAL_WAKE_LOCK,
-                                                "LucidWatch:BiometricService"
-                                        )
-                                        .apply { acquire(65_000L) }
-
-                        sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let {
-                            Log.d(
-                                    TAG,
-                                    "Step registration=${sm.registerListener(
-                        listener, it, SensorManager.SENSOR_DELAY_NORMAL
-                    )}"
-                            )
-                        }
-
-                        sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-                            Log.d(
-                                    TAG,
-                                    "Accelerometer registration=${sm.registerListener(
-                        listener, it, SensorManager.SENSOR_DELAY_NORMAL
-                    )}"
-                            )
-                        }
-
-                        val hrSensor = sm.getDefaultSensor(Sensor.TYPE_HEART_RATE)
-                        val registered =
-                                hrSensor?.let {
-                                    sm.registerListener(
-                                            listener,
-                                            it,
-                                            SensorManager.SENSOR_DELAY_NORMAL
-                                    )
-                                }
-                                        ?: false
-
-                        val registrationTime = SystemClock.elapsedRealtime()
-
-                        Log.d(
-                                TAG,
-                                "HR sensor: name=${hrSensor?.name}, " +
-                                        "wakeUp=${hrSensor?.isWakeUpSensor}, " +
-                                        "minDelay=${hrSensor?.minDelay}, " +
-                                        "registered=$registered, " +
-                                        "wakeLockHeld=${wakeLock?.isHeld}"
-                        )
-
-                        if (!registered) {
-                            Log.e(TAG, "HR sensor registration failed")
-                        } else {
-                            val deadline = registrationTime + SAMPLE_TIMEOUT_MS
-
-                            while (isActive &&
-                                    validBpm.get() == null &&
-                                    SystemClock.elapsedRealtime() < deadline) {
-                                delay(250L)
-                            }
-                        }
-
-                        val firstEventTime = SystemClock.elapsedRealtime()
-                        Log.d(
-                                TAG,
-                                "HR sampling finished; elapsed=${firstEventTime - registrationTime}ms"
-                        )
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Biometric sampling error", e)
-                    } finally {
-                        sm.unregisterListener(listener)
-
-                        val stepsDelta =
-                                totalSteps.get()?.let { current ->
-                                    val previous = prefs.getFloat("last_step_counter", -1f)
-                                    prefs.edit().putFloat("last_step_counter", current).apply()
-
-                                    if (previous >= 0f && current >= previous) {
-                                        (current - previous).toDouble()
-                                    } else {
-                                        0.0
-                                    }
-                                }
-                                        ?: 0.0
-
-                        val movementStd =
-                                synchronized(accelMagnitudes) {
-                                    if (accelMagnitudes.size >= 2) {
-                                        val mean = accelMagnitudes.average()
-                                        sqrt(
-                                                accelMagnitudes
-                                                        .map { (it - mean) * (it - mean) }
-                                                        .average()
-                                        )
-                                    } else {
-                                        1.0
-                                    }
-                                }
-
-                        val bpm = validBpm.get()
-
-                        if (bpm != null) {
-                            Log.d(
-                                    TAG,
-                                    "Sleep sample (test=$forceTest, sim=$simulateRem): " +
-                                            "HR=$bpm, " +
-                                            "moveStd=${"%.4f".format(Locale.US, movementStd)}, " +
-                                            "steps=$stepsDelta"
-                            )
-
-                            if (forceTest) {
-                                if (movementStd < 0.08) {
-                                    AlarmVibration.nightCue(this@BiometricSamplingService)
-                                    Log.d(TAG, "TEST REM CUE VIBRATION FIRED!")
-                                } else {
-                                    Log.d(TAG, "TEST REM skipped: wrist moved")
-                                }
-                            } else {
-                                evaluateRemAndTrigger(prefs, bpm, movementStd, stepsDelta)
-                            }
-                        } else {
-                            Log.w(TAG, "HR sensor returned null")
-                            LucidLogger.logEvent(
-                                    this@BiometricSamplingService,
-                                    "ASLEEP",
-                                    "HR_NULL",
-                                    "std=${String.format(Locale.US, "%.3f", movementStd)}"
-                            )
-                        }
-
-                        if (simulateRem) {
-                            prefs.edit().putBoolean("is_user_asleep", false).apply()
-                        }
-
-                        wakeLock?.let { if (it.isHeld) it.release() }
-                        wakeLock = null
-
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf(startId)
-                    }
-                }
-
-        return START_NOT_STICKY
     }
 
-    private fun createNotificationChannel() {
-        val manager = getSystemService(NotificationManager::class.java)
-        val channel =
-                NotificationChannel(
-                                CHANNEL_ID,
-                                "Biometric sampling",
-                                NotificationManager.IMPORTANCE_LOW
-                        )
-                        .apply {
-                            description = "Temporary sleep sensor sampling"
-                            setShowBadge(false)
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+
+        if (loopJob?.isActive == true) return START_STICKY
+
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock =
+                pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LucidWatch:BioLoop").apply {
+                    setReferenceCounted(false)
+                    acquire() // held for the entire ASLEEP session
+                }
+
+        loopJob =
+                scope.launch {
+                    Log.d("LucidAlarm", "Biometric loop started")
+                    // Small initial delay so the first sample matches LoggerWatch (30s after sleep
+                    // onset)
+                    delay(30_000L)
+                    while (isActive) {
+                        val prefs = getSharedPreferences("lucid_prefs", Context.MODE_PRIVATE)
+                        if (!RealityCheckScheduler.isUserAsleep(this@BiometricSamplingService) ||
+                                        !RealityCheckScheduler.isAutoRemEnabled(
+                                                this@BiometricSamplingService
+                                        )
+                        ) {
+                            Log.d("LucidAlarm", "Loop stopping: not asleep or autoRem off")
+                            break
                         }
-        manager.createNotificationChannel(channel)
+                        val sleepOnset = prefs.getLong("sleep_onset_millis", 0L)
+                        val maxSleepMs = 12 * 3_600_000L
+                        if (sleepOnset > 0L && System.currentTimeMillis() - sleepOnset > maxSleepMs
+                        ) {
+                            Log.d("LucidAlarm", "Stale ASLEEP >12h -> forcing awake")
+                            RealityCheckScheduler.setUserAsleep(
+                                    this@BiometricSamplingService,
+                                    false,
+                                    System.currentTimeMillis()
+                            )
+                            break
+                        }
+                        val batteryManager =
+                                getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                        if (!batteryManager.isCharging) {
+                            runSample()
+                        } else {
+                            Log.d("LucidAlarm", "Sample skipped: charging")
+                        }
+
+                        // 5-minute wait, minus the ~20s spent sampling, so cadence stays close to
+                        // 5:00
+                        delay(INTERVAL_MS)
+                    }
+                    Log.d("LucidAlarm", "Biometric loop ended")
+                    stopSelf()
+                }
+
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        loopJob?.cancel()
+        wakeLock?.let { if (it.isHeld) it.release() }
+        super.onDestroy()
+        Log.d("LucidAlarm", "BiometricSamplingService destroyed")
+    }
+
+    private suspend fun runSample() {
+        val prefs = getSharedPreferences("lucid_prefs", Context.MODE_PRIVATE)
+        val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val mode = if (pm.isPowerSaveMode) "ECONOMY" else "NORMAL"
+
+        val rows = mutableListOf<String>()
+        var totalSteps: Float? = null
+        var validBpm: Float? = null
+        val accelMagnitudes = mutableListOf<Double>()
+
+        val listener =
+                object : SensorEventListener {
+                    override fun onSensorChanged(event: SensorEvent) {
+                        when (event.sensor.type) {
+                            Sensor.TYPE_STEP_COUNTER -> {
+                                if (totalSteps == null) totalSteps = event.values[0]
+                            }
+                            Sensor.TYPE_ACCELEROMETER -> {
+                                val x = event.values[0].toDouble()
+                                val y = event.values[1].toDouble()
+                                val z = event.values[2].toDouble()
+                                accelMagnitudes.add(sqrt(x * x + y * y + z * z))
+                            }
+                            Sensor.TYPE_HEART_RATE -> {
+                                val bpm = event.values.firstOrNull() ?: 0f
+                                Log.d("LucidAlarm", "HR raw: bpm=$bpm acc=${event.accuracy}")
+                                if (bpm > 30f &&
+                                                event.accuracy >=
+                                                        SensorManager.SENSOR_STATUS_ACCURACY_LOW
+                                ) {
+                                    validBpm = bpm
+                                }
+                            }
+                        }
+                    }
+                    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+                }
+
+        try {
+            sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let {
+                sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL)
+            }
+            sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+                sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL)
+            }
+            sm.getDefaultSensor(Sensor.TYPE_HEART_RATE)?.let {
+                sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_FASTEST)
+            }
+
+            val deadline = System.currentTimeMillis() + HR_DEADLINE_MS
+            delay(2_000L)
+            while (validBpm == null && System.currentTimeMillis() < deadline) {
+                delay(500L)
+            }
+        } finally {
+            sm.unregisterListener(listener)
+
+            val now = Instant.now()
+            val localIso =
+                    ZonedDateTime.ofInstant(now, ZoneId.systemDefault())
+                            .truncatedTo(ChronoUnit.MILLIS)
+                            .toOffsetDateTime()
+                            .toString()
+            val epoch = now.toEpochMilli()
+
+            totalSteps?.let { current ->
+                val prev = prefs.getFloat("last_step_counter", -1f)
+                prefs.edit().putFloat("last_step_counter", current).apply()
+                val delta = if (prev >= 0f && current >= prev) (current - prev).toDouble() else 0.0
+                rows.add("$localIso,$epoch,$mode,ASLEEP,STEPS_DELTA,$delta")
+            }
+
+            var movementStd = 0.0
+            if (accelMagnitudes.size >= 2) {
+                val mean = accelMagnitudes.average()
+                movementStd = sqrt(accelMagnitudes.map { (it - mean) * (it - mean) }.average())
+                rows.add(
+                        "$localIso,$epoch,$mode,ASLEEP,MOVEMENT_STD," +
+                                String.format(Locale.US, "%.4f", movementStd)
+                )
+            }
+
+            validBpm?.let { bpm ->
+                rows.add("$localIso,$epoch,$mode,ASLEEP,HEART_RATE,$bpm")
+                evaluateRemAndTrigger(prefs, bpm, movementStd, 0.0)
+            }
+
+            if (rows.isNotEmpty()) {
+                LucidLogger.appendCsv(this, rows)
+            }
+        }
     }
 
     private fun evaluateRemAndTrigger(
@@ -297,7 +220,6 @@ class BiometricSamplingService : Service() {
         val now = System.currentTimeMillis()
         val sleepOnset = prefs.getLong("sleep_onset_millis", now)
         val elapsedMinutes = (now - sleepOnset) / 60_000L
-
         val history =
                 prefs.getString("hr_history_csv", "")
                         .orEmpty()
@@ -305,12 +227,11 @@ class BiometricSamplingService : Service() {
                         .mapNotNull { it.toFloatOrNull() }
                         .takeLast(8)
                         .toMutableList()
-
         history.add(bpm)
         prefs.edit().putString("hr_history_csv", history.joinToString(",")).apply()
 
         if (elapsedMinutes < 90L || history.size < 6) {
-            Log.d(TAG, "REM skip: elapsed=${elapsedMinutes}m, samples=${history.size}")
+            Log.d("LucidAlarm", "REM skip: elapsed=${elapsedMinutes}m, samples=${history.size}")
             LucidLogger.logEvent(
                     this,
                     "ASLEEP",
@@ -319,45 +240,64 @@ class BiometricSamplingService : Service() {
             )
             return
         }
-
         val previousSamples = history.dropLast(1)
         if (previousSamples.isEmpty()) return
-
-        val baselineMin = previousSamples.reduce { a, b -> minOf(a, b) }
+        val baselineMin = previousSamples.reduce { acc, v -> minOf(acc, v) }
         val isStill = movementStd < 0.08 && stepsDelta <= 5.0
-        val isHrElevated = bpm >= baselineMin + 4.0f
-
-        val previousConfirm = prefs.getInt("rem_confirm_count", 0)
-        val newConfirm = if (isStill && isHrElevated) previousConfirm + 1 else 0
-
+        val isHrElevated = bpm >= (baselineMin + 4.0f)
+        val prevConfirm = prefs.getInt("rem_confirm_count", 0)
+        val newConfirm = if (isStill && isHrElevated) prevConfirm + 1 else 0
         prefs.edit().putInt("rem_confirm_count", newConfirm).apply()
 
-        val summary =
+        val evalSummary =
                 "bpm=${bpm.toInt()};base=${baselineMin.toInt()};" +
-                        "std=${String.format(Locale.US, "%.3f", movementStd)};" +
-                        "c=$newConfirm"
-
-        Log.d(TAG, "REM eval: $summary")
-        LucidLogger.logEvent(this, "ASLEEP", "REM_EVAL", summary)
+                        "std=${String.format(Locale.US, "%.3f", movementStd)};c=$newConfirm"
+        Log.d("LucidAlarm", "REM eval: $evalSummary")
+        LucidLogger.logEvent(this, "ASLEEP", "REM_EVAL", evalSummary)
 
         if (newConfirm >= 2) {
-            LucidLogger.logEvent(
-                    this,
-                    "ASLEEP",
-                    "REM_CUE",
-                    "TRIGGERED(bpm=${bpm.toInt()};base=${baselineMin.toInt()})"
-            )
-            RealityCheckScheduler.triggerBiometricRemCue(this)
+            val fired = RealityCheckScheduler.triggerBiometricRemCue(this)
+            if (fired) {
+                prefs.edit().putInt("rem_confirm_count", 0).apply() // reset after successful cue
+                LucidLogger.logEvent(
+                        this,
+                        "ASLEEP",
+                        "REM_CUE",
+                        "TRIGGERED(bpm=${bpm.toInt()};base=${baselineMin.toInt()})"
+                )
+            } else {
+                Log.d("LucidAlarm", "REM candidate c=$newConfirm blocked by cooldown")
+            }
         }
     }
 
-    override fun onDestroy() {
-        samplingJob?.cancel()
-        serviceScope.cancel()
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel =
+                    NotificationChannel(
+                                    CHANNEL_ID,
+                                    "Sleep REM Monitoring",
+                                    NotificationManager.IMPORTANCE_LOW
+                            )
+                            .apply { description = "Runs during sleep to detect REM" }
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                    .createNotificationChannel(channel)
+        }
+    }
 
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
+    private fun buildNotification(): Notification {
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("LucidWatch")
+                .setContentText("Sleep REM monitoring active")
+                .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                .setOngoing(true)
+                .build()
+    }
 
-        super.onDestroy()
+    companion object {
+        private const val CHANNEL_ID = "lucidwatch_biometric"
+        private const val NOTIFICATION_ID = 4242
+        private const val INTERVAL_MS = 5 * 60_000L
+        private const val HR_DEADLINE_MS = 20_000L
     }
 }
